@@ -95,7 +95,7 @@ export default function App() {
 
   return (
     <AppCtx.Provider value={ctx}>
-      <div className="app has-chat">
+      <div className="app">
         <aside className="side">
           <div className="brand">
             <div className="logo">B</div>

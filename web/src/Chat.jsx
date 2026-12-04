@@ -17,7 +17,7 @@ const OPENERS = {
 export default function Chat() {
   const { S, view, setView, openModal, toast } = useApp();
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(() => window.innerWidth > 1180);
+  const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const scroller = useRef(null);
 
@@ -63,8 +63,15 @@ export default function Chat() {
 
   if (!open) {
     return (
-      <button className="chat-tab" onClick={() => setOpen(true)} title="Open the assistant">
-        <span className="ico">✦</span>Assistant
+      <button className="chat-fab" onClick={() => setOpen(true)} title="Chat with the assistant" aria-label="Open assistant chat">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+          <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.4 3.6c-.6.5-1.6.1-1.6-.8V5.5Z"
+            fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+          <circle cx="8.5" cy="9" r="1" fill="currentColor" />
+          <circle cx="12" cy="9" r="1" fill="currentColor" />
+          <circle cx="15.5" cy="9" r="1" fill="currentColor" />
+        </svg>
+        <span className="chat-fab-label">Assistant</span>
       </button>
     );
   }
@@ -76,13 +83,13 @@ export default function Chat() {
         <span className="tiny muted">{S.capabilities?.browser === "http" ? "no browser" : S.capabilities?.browser}</span>
         <span style={{ flex: 1 }} />
         <button className="btn ghost sm" onClick={() => thread.data && api.chatClear().then(() => queryClient.invalidateQueries({ queryKey: ["chat"] }))} title="Start over">Clear</button>
-        <button className="btn ghost sm" onClick={() => setOpen(false)} title="Collapse">→</button>
+        <button className="btn ghost sm" onClick={() => setOpen(false)} title="Close" aria-label="Close assistant">×</button>
       </header>
 
       {!enabled ? (
         <div className="chat-empty">
           <p>The assistant needs a tool-capable model key.</p>
-          <p className="tiny muted">Add an Anthropic or OpenAI key in Settings, then restart barneyd.</p>
+          <p className="tiny muted">Add an Anthropic, OpenAI or CommandCode key in Settings, then restart barneyd.</p>
           <button className="btn sm" onClick={() => setView("settings")}>Open Settings</button>
         </div>
       ) : (
