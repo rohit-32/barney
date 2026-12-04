@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"os/signal"
 	"strings"
@@ -102,6 +103,16 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// Binding beyond loopback exposes an unauthenticated API. That is the
+	// intended deployment behind a reverse proxy, but it must be said out loud.
+	if host, _, err := net.SplitHostPort(cfg.BindAddr); err == nil {
+		switch host {
+		case "127.0.0.1", "localhost", "::1":
+		default:
+			log.Warn("listening beyond loopback without built-in auth — put this behind a reverse proxy", "addr", cfg.BindAddr)
+		}
+	}
 
 	key, err := cfg.MasterKey()
 	if err != nil {

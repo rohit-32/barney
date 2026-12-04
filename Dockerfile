@@ -24,6 +24,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY --from=build /out/barneyd /usr/local/bin/barneyd
 VOLUME ["/data"]
-ENV BARNEY_DB=/data/barney.db BIND_ADDR=0.0.0.0:8080 MODE=all
-EXPOSE 8080
+ENV BARNEY_DB=/data/barney.db BIND_HOST=0.0.0.0 PORT=8181 MODE=all
+EXPOSE 8181
 ENTRYPOINT ["/usr/local/bin/barneyd"]

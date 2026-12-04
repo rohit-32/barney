@@ -1,9 +1,11 @@
 package config
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,11 +26,17 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
-// Load reads and validates process configuration.
+// Load reads and validates process configuration. A .env file next to the
+// binary (or BARNEY_ENV_FILE) fills variables that are not already set in the
+// real environment.
 func Load() (Bootstrap, error) {
+	loadDotEnv()
+	host := envOr("BIND_HOST", "127.0.0.1")
+	port := envOr("PORT", "8181")
 	cfg := Bootstrap{
-		DBPath:   envOr("BARNEY_DB", "data/barney.db"),
-		BindAddr: envOr("BIND_ADDR", "127.0.0.1:8080"),
+		DBPath: envOr("BARNEY_DB", "data/barney.db"),
+		// BIND_ADDR wins when set, so an existing deployment keeps working.
+		BindAddr: envOr("BIND_ADDR", net.JoinHostPort(host, port)),
 		Mode:     envOr("MODE", "all"),
 	}
 	switch cfg.Mode {
@@ -40,6 +48,43 @@ func Load() (Bootstrap, error) {
 		return cfg, fmt.Errorf("data dir: %w", err)
 	}
 	return cfg, nil
+}
+
+// loadDotEnv reads KEY=VALUE lines from .env (or BARNEY_ENV_FILE) and sets only
+// the variables that are absent, so the real environment always wins.
+func loadDotEnv() {
+	path := strings.TrimSpace(os.Getenv("BARNEY_ENV_FILE"))
+	if path == "" {
+		path = ".env"
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(value)
+		if len(value) >= 2 {
+			if (value[0] == '"' && value[len(value)-1] == '"') || (value[0] == '\'' && value[len(value)-1] == '\'') {
+				value = value[1 : len(value)-1]
+			}
+		}
+		if key == "" || os.Getenv(key) != "" {
+			continue
+		}
+		_ = os.Setenv(key, value)
+	}
 }
 
 // MasterKey returns the 32-byte AES key. BARNEY_MASTER_KEY wins when set; a

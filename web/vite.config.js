@@ -5,6 +5,6 @@ import react from "@vitejs/plugin-react";
 // Production: dist/ is embedded in the Go binary and served by Echo.
 export default defineConfig({
   plugins: [react()],
-  server: { proxy: { "/api": "http://127.0.0.1:8080" } },
+  server: { proxy: { "/api": "http://127.0.0.1:8181" } },
   build: { outDir: "dist", emptyOutDir: true }
 });

@@ -26,10 +26,15 @@ make checkpoint MSG="feat(agent): wire discovery node"   # runs tests first
 
 ## Run
 
+The port defaults to **8181**; `.env` is read at boot. For a server behind a
+reverse proxy, set `BIND_HOST=0.0.0.0` (and optionally `PORT`). There is no
+built-in authentication in v1, so terminate auth at the proxy.
+
+
 ```bash
 cp .env.example .env
 openssl rand -base64 32          # paste into BARNEY_MASTER_KEY
-make build && make run           # dashboard + API on http://127.0.0.1:8080
+make build && make run           # dashboard + API on http://127.0.0.1:8181
 ```
 
 Modes: `MODE=all` (default), `api`, `worker`. The registry lives in
@@ -58,4 +63,4 @@ the tool loop without a provider.
 ## Status
 
 v1. Build the UI with `make ui` (or `make build`), then open
-`http://127.0.0.1:8080`. The engine phases live in `PROMPT.md`.
+`http://127.0.0.1:8181`. The engine phases live in `PROMPT.md`.
