@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Barney 2 — Build progress</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg:#f5f5f2; --surface:#fff; --text:#1c1c1a; --muted:#6d6d67;
+    --border:#dcdcd5; --accent:#1f5eff; --accent-soft:rgba(31,94,255,.09);
+    --done:#1f7a4d; --warn:#a86b00; --danger:#b3261e; --radius:10px;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141416; --surface:#1d1d21; --text:#ececea; --muted:#9b9b95;
+      --border:#323238; --accent:#6c94ff; --accent-soft:rgba(108,148,255,.14);
+      --done:#5bd39a; --warn:#f0b74e; --danger:#ff6b60; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-size:14px;line-height:1.45}
+  main{max-width:920px;margin:0 auto;padding:2rem 1.4rem 4rem}
+  header{display:flex;align-items:flex-start;gap:1rem;flex-wrap:wrap;margin-bottom:1.4rem}
+  .logo{width:34px;height:34px;border-radius:9px;background:var(--accent);color:#fff;
+    display:grid;place-items:center;font-weight:700}
+  h1{margin:0;font-size:1.25rem;letter-spacing:-.01em}
+  .sub{color:var(--muted);font-size:.84rem;margin-top:.15rem}
+  .grow{flex:1}
+  .pct{font-size:1.6rem;font-variant-numeric:tabular-nums;font-weight:600}
+  .bar{height:8px;border-radius:999px;background:var(--border);overflow:hidden;margin:.5rem 0 1.4rem}
+  .bar>span{display:block;height:100%;background:var(--accent);transition:width .2s}
+  .phase{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+    margin-bottom:.8rem;overflow:hidden}
+  .phase h2{margin:0;padding:.7rem .9rem;font-size:.85rem;border-bottom:1px solid var(--border);
+    display:flex;align-items:center;gap:.55rem}
+  .phase h2 .n{font-size:.68rem;color:var(--muted);font-weight:500}
+  .phase h2 .state{margin-left:auto}
+  ul{list-style:none;margin:0;padding:.35rem .9rem .6rem}
+  li{display:flex;gap:.6rem;align-items:flex-start;padding:.32rem 0;font-size:.84rem;
+    border-bottom:1px dashed var(--border)}
+  li:last-child{border-bottom:0}
+  .box{width:18px;height:18px;border-radius:5px;border:1px solid var(--border);flex:none;
+    display:grid;place-items:center;font-size:.68rem;margin-top:.05rem}
+  li[data-status="done"] .box{background:var(--done);border-color:var(--done);color:#fff}
+  li[data-status="doing"] .box{border-color:var(--accent);color:var(--accent)}
+  li[data-status="blocked"] .box{border-color:var(--danger);color:var(--danger)}
+  li[data-status="done"] .t{color:var(--muted);text-decoration:line-through}
+  .t{flex:1}
+  .note{display:block;color:var(--muted);font-size:.74rem;margin-top:.1rem}
+  .tag{font-size:.6rem;letter-spacing:.06em;text-transform:uppercase;border:1px solid var(--border);
+    border-radius:999px;padding:.1rem .42rem;color:var(--muted);white-space:nowrap}
+  .tag.done{color:var(--done);border-color:color-mix(in srgb,var(--done) 40%,var(--border))}
+  .tag.doing{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,var(--border))}
+  .tag.blocked{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 40%,var(--border))}
+  footer{color:var(--muted);font-size:.74rem;margin-top:1.4rem}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.85em}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="logo">B2</div>
+    <div>
+      <h1>Barney 2 — build progress</h1>
+      <div class="sub">From-scratch Go build: Echo v5 · eino agent · Enrich.so · SMTP/IMAP</div>
+    </div>
+    <div class="grow"></div>
+    <div style="text-align:right">
+      <div class="pct" id="pct">0%</div>
+      <div class="sub" id="tally">0 of 0</div>
+    </div>
+    <a class="sub" href="/">Dashboard →</a>
+  </header>
+
+  <div class="bar"><span id="fill" style="width:0"></span></div>
+
+  <!-- status: todo | doing | done | blocked -->
+  <section class="phase">
+    <h2>0 · Scaffold <span class="n">runs today</span><span class="state tag" data-state></span></h2>
+    <ul>
+      <li data-status="done"><span class="box">✓</span><span class="t">Move <code>docs/mock.html</code> into <code>web/index.html</code><span class="note">UI is the specification; keep every screen and interaction.</span></span></li>
+      <li data-status="done"><span class="box">✓</span><span class="t">Add this tracker at <code>web/tracker.html</code><span class="note">Served at <code>/tracker.html</code>.</span></span></li>
+      <li data-status="done"><span class="box">✓</span><span class="t">Write <code>PROMPT.md</code><span class="note">Architecture, API contract, eino graph, build order.</span></span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">go.mod + <code>cmd/barneyd</code> serving embedded HTML</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">AES-GCM secret box + settings seed</span></li>
+    </ul>
+  </section>
+
+  <section class="phase">
+    <h2>1 · Data layer <span class="n">SQLite, embedded schema</span><span class="state tag" data-state></span></h2>
+    <ul>
+      <li data-status="todo"><span class="box"></span><span class="t">Schema: projects, settings, secrets, mailboxes, companies, observations, prospects</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Schema: templates, campaigns, outbox, conversations, inbound, suppressions</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Schema: jobs, events, usage_events + indexes and uniques</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Migrate on boot, idempotent; backup before migrate</span></li>
+    </ul>
+  </section>
+
+  <section class="phase">
+    <h2>2 · API shell <span class="n">the mock reads one document</span><span class="state tag" data-state></span></h2>
+    <ul>
+      <li data-status="todo"><span class="box"></span><span class="t"><code>GET /api/v1/ui/state</code> returns the mock's exact <code>S</code> shape</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Empty DB renders empty states, zero fabricated demo data</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Pause, backup, integrations, providers, events endpoints</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Echo v5 middleware: recover, request id, body limit, CORS</span></li>
+    </ul>
+  </section>
+
+  <section class="phase">
+    <h2>3 · Setup wizard <span class="n">site → ICP + offers → mailboxes → ready</span><span class="state tag" data-state></span></h2>
+    <ul>
+      <li data-status="todo"><span class="box"></span><span class="t">SSRF-safe site fetch: pages, title, description, tech, proof</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">One model call → ICP + 3 offers, deterministic fallback</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t"><code>setup/apply</code> persists ICP and offers; worker reads the same settings</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Mailbox add + test (SMTP+IMAP login, no send)</span></li>
+    </ul>
+  </section>
+
+  <section class="phase">
+    <h2>4 · eino agent core <span class="n">one graph, one heartbeat</span><span class="state tag" data-state></span></h2>
+    <ul>
+      <li data-status="todo"><span class="box"></span><span class="t"><code>compose.Graph</code>: load → decide → branch → END</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Pause, quiet hours, daily caps, budget short-circuit</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Durable job queue: atomic claim, lease, retry, dead</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Nodes tested with fake clients, no live provider</span></li>
+    </ul>
+  </section>
+
+  <section class="phase">
+    <h2>5 · Discovery + profile <span class="n">ICP → companies → signals</span><span class="state tag" data-state></span></h2>
+    <ul>
+      <li data-status="todo"><span class="box"></span><span class="t">Serper queries from ICP; normalise, dedupe, drop junk</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Exclude agencies, staffing, directories</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Profile: tech stack, hiring, funding, robots, schema gap, ads</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Score from ranked observations; hooks expire at 45/90 days</span></li>
+    </ul>
+  </section>
+
+  <section class="phase">
+    <h2>6 · Enrich <span class="n">the only people provider</span><span class="state tag" data-state></span></h2>
+    <ul>
+      <li data-status="todo"><span class="box"></span><span class="t">Domain search batch + poll + paged results</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Email validation first; reverse lookup for titles</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Credit cap per run; 402 stops and surfaces the reason</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Balance shown in Settings and the sidebar</span></li>
+    </ul>
+  </section>
+
+  <section class="phase">
+    <h2>7 · Writer + outbox <span class="n">one signal, one hook, three steps</span><span class="state tag" data-state></span></h2>
+    <ul>
+      <li data-status="todo"><span class="box"></span><span class="t">Signal ranking; exactly one hook per email</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">LLM writer with merge tags, no links; template fallback</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Drafts only; approve/reject per email; bulk approve</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Preview renders merge tags and the compliance footer</span></li>
+    </ul>
+  </section>
+
+  <section class="phase">
+    <h2>8 · Mail <span class="n">SMTP send + IMAP read</span><span class="state tag" data-state></span></h2>
+    <ul>
+      <li data-status="todo"><span class="box"></span><span class="t">SMTP (587 STARTTLS / 465 TLS), Gmail app password, M365 OAuth</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Warmup 5 → +3/day → cap; per-domain cap; quiet hours</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">IMAP/Graph poll, dedupe, reply/bounce/opt-out classification</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Reply cancels company steps; one reply draft for approval</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Bounce kill switch at 5%; suppression list enforced</span></li>
+    </ul>
+  </section>
+
+  <section class="phase">
+    <h2>9 · UI wiring <span class="n">every data-act hits the API</span><span class="state tag" data-state></span></h2>
+    <ul>
+      <li data-status="todo"><span class="box"></span><span class="t">Replace <code>S</code> with <code>GET /ui/state</code>; re-fetch after mutations</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Setup, leads, sequences, outbox, inbox, signals, settings</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Project switcher and add-project modal</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Tracker link visible in the dashboard</span></li>
+    </ul>
+  </section>
+
+  <section class="phase">
+    <h2>10 · Hardening <span class="n">ship it</span><span class="state tag" data-state></span></h2>
+    <ul>
+      <li data-status="todo"><span class="box"></span><span class="t">Tests: ranking, warmup, approval gate, suppression, enrich, mail</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Export CSV + on-demand backup + pre-migration snapshot</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">One static binary, Docker image, no Node</span></li>
+      <li data-status="todo"><span class="box"></span><span class="t">Browser smoke: setup → draft → approve → reply</span></li>
+    </ul>
+  </section>
+
+  <footer>
+    Edit <code>data-status</code> on each <code>&lt;li&gt;</code>: <code>todo</code>, <code>doing</code>, <code>done</code>, <code>blocked</code>.
+  </footer>
+</main>
+<script>
+  const items = [...document.querySelectorAll("li[data-status]")];
+  const done = items.filter(i => i.dataset.status === "done").length;
+  const pct = Math.round(done / items.length * 100);
+  document.getElementById("pct").textContent = pct + "%";
+  document.getElementById("tally").textContent = done + " of " + items.length;
+  document.getElementById("fill").style.width = pct + "%";
+  document.querySelectorAll(".phase").forEach(phase => {
+    const rows = [...phase.querySelectorAll("li[data-status]")];
+    const state = phase.querySelector("[data-state]");
+    let value = "todo";
+    if (rows.every(r => r.dataset.status === "done")) value = "done";
+    else if (rows.some(r => r.dataset.status === "blocked")) value = "blocked";
+    else if (rows.some(r => r.dataset.status === "done" || r.dataset.status === "doing")) value = "doing";
+    state.textContent = value;
+    state.classList.add(value);
+  });
+  items.forEach(li => {
+    const box = li.querySelector(".box");
+    if (li.dataset.status === "done") box.textContent = "✓";
+    if (li.dataset.status === "doing") box.textContent = "•";
+    if (li.dataset.status === "blocked") box.textContent = "!";
+  });
+</script>
+</body>
+</html>

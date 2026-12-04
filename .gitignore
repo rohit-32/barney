@@ -1,0 +1,9 @@
+data/
+bin/
+.env
+*.db
+*.db-shm
+*.db-wal
+node_modules/
+dist/
+PROMPT.md
