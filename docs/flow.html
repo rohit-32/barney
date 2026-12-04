@@ -70,15 +70,15 @@
     <button id="in" title="Zoom in">+</button>
   </div>
   <span class="hint">scroll to zoom · drag to pan · double-click to reset</span>
-  <a href="/">Dashboard</a>
-  <a href="/tracker.html">Progress</a>
+  <a href="index.html">Dashboard</a>
+  <a href="tracker.html">Progress</a>
 </header>
 
 <main>
 <svg id="flow" viewBox="0 0 1480 940" preserveAspectRatio="xMidYMid meet" role="img"
      aria-labelledby="ftitle fdesc">
   <title id="ftitle">Barney 2 architecture and outreach pipeline</title>
-  <desc id="fdesc">Browser talks to Echo, Echo to SQLite. An eino graph worker uses Enrich, Serper,
+  <desc id="fdesc">A static dashboard calls Echo over CORS; Echo talks to SQLite. An eino graph worker uses Enrich, Serper,
     an LLM and SMTP/IMAP. The pipeline runs setup, discovery, profile, enrich, score and write,
     then approval, send, poll and reply approval.</desc>
 
@@ -94,12 +94,12 @@
     <text class="lane" x="60" y="44">Runtime</text>
 
     <rect class="box" x="60" y="66" width="190" height="64" rx="9"/>
-    <text class="title" x="155" y="92" text-anchor="middle">web/index.html</text>
-    <text class="sub" x="155" y="110" text-anchor="middle">mock design · one file</text>
+    <text class="title" x="155" y="92" text-anchor="middle">docs/index.html</text>
+    <text class="sub" x="155" y="110" text-anchor="middle">static · opened directly</text>
 
     <rect class="box api" x="320" y="66" width="190" height="64" rx="9"/>
     <text class="title" x="415" y="92" text-anchor="middle">Echo v5</text>
-    <text class="sub" x="415" y="110" text-anchor="middle">/api/v1 · embedded UI</text>
+    <text class="sub" x="415" y="110" text-anchor="middle">/api/v1 · CORS · no HTML</text>
 
     <rect class="box" x="580" y="66" width="190" height="64" rx="9"/>
     <text class="title" x="675" y="92" text-anchor="middle">SQLite</text>

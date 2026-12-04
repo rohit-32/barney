@@ -2,16 +2,16 @@
 
 Self-hosted cold-outreach engine. One Go binary:
 
-- **Echo v5** for the dashboard and `/api/v1`
+- **Echo v5** for `/api/v1` (the server is API-only)
 - **eino** `compose.Graph` for the outreach heartbeat
 - **Enrich.so** for people, titles and email verification
 - **SMTP + IMAP** for sending and replies
 - **SQLite** (`modernc.org/sqlite`, CGO off) for state
-- The dashboard is `web/index.html`, a single embedded file built from the
-  interactive mock. No Node, no React, no build step.
+- The dashboard is static `docs/index.html`, opened directly from disk. The
+  Go server never serves HTML. No Node, no React, no build step.
 
-The full build contract lives in `PROMPT.md` (local, untracked). Build progress is at
-`/tracker.html`; the zoomable system and pipeline diagram is at `/flow.html`.
+The full build contract lives in `PROMPT.md` (local, untracked). Build progress is in
+`docs/tracker.html`; the zoomable diagram is in `docs/flow.html`.
 
 ## Commits
 
@@ -25,7 +25,8 @@ make checkpoint MSG="feat(agent): wire discovery node"   # runs tests first
 ```bash
 cp .env.example .env
 openssl rand -base64 32          # paste into BARNEY_MASTER_KEY
-make build && make run           # http://127.0.0.1:8080
+make build && make run           # API on http://127.0.0.1:8080
+open docs/index.html              # static dashboard
 ```
 
 Modes: `MODE=all` (default), `api`, `worker`. Data lives in
@@ -45,5 +46,5 @@ is required to boot; the wizard and dashboard work without one.
 
 ## Status
 
-Scaffold. The engine phases are tracked in `web/tracker.html` and specified in
+Scaffold. The engine phases are tracked in `docs/tracker.html` and specified in
 `PROMPT.md`.

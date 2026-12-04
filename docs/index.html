@@ -263,7 +263,7 @@
       <h1 id="tb-title">Today</h1>
       <span class="crumb" id="tb-crumb"></span>
       <div class="grow"></div>
-      <a class="mockflag" href="/tracker.html" style="text-decoration:none">build progress</a>
+      <a class="mockflag" href="tracker.html" style="text-decoration:none">build progress</a>
       <button class="btn sm" data-act="pause">Pause all</button>
       <button class="btn sm" data-view="settings">Settings</button>
     </div>
@@ -275,157 +275,75 @@
 
 <script>
 /* ============================ state ============================ */
-const S = {
+const EMPTY_STATE = {
   view: "today",
   onboarded: false,
   setupStep: 0,
   analysing: false,
   paused: false,
-  project: { name: "Outworld Concepts", domain: "outworldconcepts.com" },
-  mailboxes: [
-    { id: "mb1", email: "rohit@outworldbuilds.xyz", provider: "Gmail", warmupDay: 3, allowance: 11, cap: 50, status: "ok", dmarc: false },
-    { id: "mb2", email: "rohit@outworlddev.xyz", provider: "SMTP", warmupDay: 3, allowance: 11, cap: 50, status: "ok", dmarc: false }
-  ],
-  icp: {
-    industries: ["SaaS", "Fintech", "Healthcare tech", "AI-native startups"],
-    size: "10–200 employees",
-    titles: ["CTO", "VP Engineering", "Head of Product", "Founder"],
-    geo: ["United States", "United Kingdom", "Germany", "Netherlands"],
-    triggers: ["Lovable", "Bolt", "Replit", "Cursor", "Supabase"],
-    exclude: ["agencies", "staffing firms", "directories"]
-  },
-  offers: [
-    { id: "of1", name: "Senior React/Next capacity", on: true,
-      angle: "A shipping team that does not need to hire to unblock the roadmap.",
-      signal: "HIRING_ROLE — an engineering role open for 30+ days",
-      proof: "Two React/Next builds shipped this year, one rescue of a stalled migration.",
-      cta: "30-minute call" },
-    { id: "of2", name: "Mobile modernization", on: true,
-      angle: "An app stuck on an old RN or native toolchain that nobody wants to touch.",
-      signal: "TECH_STACK — React Native pre-0.72 or legacy native artifacts",
-      proof: "One app-store release moved from 3-week to 4-day cadence.",
-      cta: "30-minute call" },
-    { id: "of3", name: "AI-built app risk review", on: true,
-      angle: "A product built with Lovable/Bolt/Cursor that works in the demo and not under load.",
-      signal: "TECH_STACK — AI builder artifacts, no tests, no schema",
-      proof: "Fixed-scope review: 5 risks, ranked, with the one fix that matters first.",
-      cta: "Book the review" }
-  ],
-  companies: [
-    { id: "c1", name: "Northwind Labs", domain: "northwindlabs.com", size: 45, geo: "US", score: 88,
-      signals: [["TECH_STACK", "Lovable + Supabase detected"], ["HIRING_ROLE", "2 engineers, 41 days"], ["NO_SCHEMA_MARKUP", "none"]],
-      prospects: [
-        { name: "Priya Raman", title: "CTO", email: "priya@northwindlabs.com", status: "verified", score: 94 },
-        { name: "Daniel Cho", title: "Head of Product", email: "daniel@northwindlabs.com", status: "risky", score: 71 }
-      ] },
-    { id: "c2", name: "Hawthorn Health", domain: "hawthornhealth.co.uk", size: 120, geo: "UK", score: 81,
-      signals: [["HIRING_ROLE", "Head of Engineering, 12 days"], ["FUNDING_ROUND", "Series A, 6 weeks"], ["BLOG_STALE", "last post 14 months"]],
-      prospects: [{ name: "Amelia Frost", title: "VP Engineering", email: "a.frost@hawthornhealth.co.uk", status: "verified", score: 88 }] },
-    { id: "c3", name: "Ledgerloop", domain: "ledgerloop.de", size: 60, geo: "DE", score: 76,
-      signals: [["FUNDING_ROUND", "Seed €4M, 3 weeks"], ["TECH_STACK", "Next.js + Vercel"], ["NO_ONLINE_BOOKING", "sales-led"]],
-      prospects: [{ name: "Jonas Weber", title: "CTO", email: "j.weber@ledgerloop.de", status: "verified", score: 79 }] },
-    { id: "c4", name: "Fieldnote", domain: "fieldnote.nl", size: 28, geo: "NL", score: 71,
-      signals: [["TECH_STACK", "Bolt.new artifacts"], ["BLOCKS_AI_CRAWLERS", "robots.txt"], ["SITE_PAGE_COUNT", "6"]],
-      prospects: [{ name: "Sanne de Vries", title: "Founder", email: "sanne@fieldnote.nl", status: "verified", score: 82 }] },
-    { id: "c5", name: "Kestrel Pay", domain: "kestrelpay.com", size: 90, geo: "US", score: 64,
-      signals: [["INCUMBENT_AGENCY", "credited in footer"], ["RUNNING_GOOGLE_ADS", "yes"]],
-      prospects: [{ name: "Marcus Bell", title: "Director of Engineering", email: "marcus@kestrelpay.com", status: "risky", score: 58 }] }
-  ],
-  excluded: [{ name: "Bramble Studio", domain: "bramblestudio.com", reason: "agency" }],
-  templates: [
-    { id: "t1", name: "A · React/Next capacity", offer: "of1", on: true, enrolled: 18, replyRate: "6.1%",
-      steps: [
-        { delay: "Day 0", subject: "the second engineer slot", body: "Saw you're hiring a second engineer.\n\nUsually that means the roadmap is outrunning the team — and the hire is months from shipping.\n\nWe drop a senior React/Next engineer in for a fixed block, so the queue moves while you hire.\n\nWorth a look?" },
-        { delay: "Day 3", subject: "one thing we shipped", body: "One of ours took a stalled Next migration from 40% done to released in five weeks, no rewrite.\n\nHappy to send the shape of it if useful." },
-        { delay: "Day 7", subject: "leave it here", body: "I'll stop. If the hire lands and the backlog is still there, my door is open." }
-      ] },
-    { id: "t2", name: "B · Mobile modernization", offer: "of2", on: true, enrolled: 9, replyRate: "4.4%",
-      steps: [
-        { delay: "Day 0", subject: "your release cadence", body: "Your app's last release was 7 weeks ago.\n\nMost teams that slow down are one bad RN version away from a rewrite nobody has time for.\n\nWe do the version jump without changing behaviour first, then modernise in slices.\n\nUseful?" },
-        { delay: "Day 3", subject: "the 4-day cadence", body: "One team we worked with went from a three-week release to four days, same team, no new hires.\n\nAsk me how the first week looked." },
-        { delay: "Day 7", subject: "closing the loop", body: "Last note from me. If the toolchain question comes back, you know where I am." }
-      ] },
-    { id: "t3", name: "C · AI-built app risk review", offer: "of3", on: true, enrolled: 31, replyRate: "9.2%",
-      steps: [
-        { delay: "Day 0", subject: "built with Lovable — quick one", body: "Your site is running on Lovable and Supabase, and the demo holds up.\n\nWhat usually doesn't: permissions, failure paths, and anything that touches money.\n\nWe run a fixed-scope review: five risks, ranked, with the one fix that matters first. Two days, no rewrite.\n\nWant the outline?" },
-        { delay: "Day 3", subject: "the five risks, in order", body: "The last one we did: three of five risks were in one auth check, and the fix was 40 lines.\n\nThat's usually how it goes — one thing, not a rebuild." },
-        { delay: "Day 7", subject: "worth a look?", body: "Leaving it here. If your first real customer is close, the review is cheaper than the incident." }
-      ] }
-  ],
-  outbox: [
-    { id: "o1", to: "Priya Raman", company: "Northwind Labs", email: "priya@northwindlabs.com", step: 1, tpl: "C · AI-built app risk review",
-      hook: "TECH_STACK — Lovable + Supabase", score: 94, status: "draft", sendAt: "today",
-      subject: "built with Lovable — quick one",
-      body: "Priya — your site is running on Lovable and Supabase, and the demo holds up.\n\nWhat usually doesn't: permissions, failure paths, and anything that touches money.\n\nWe run a fixed-scope review: five risks, ranked, with the one fix that matters first. Two days, no rewrite.\n\nWant the outline?" },
-    { id: "o2", to: "Amelia Frost", company: "Hawthorn Health", email: "a.frost@hawthornhealth.co.uk", step: 1, tpl: "A · React/Next capacity",
-      hook: "HIRING_ROLE — Head of Engineering, 12 days", score: 88, status: "draft", sendAt: "today",
-      subject: "the engineering hire", body: "Amelia — you're hiring a Head of Engineering twelve days in.\n\nUsually that means someone is about to own a roadmap that is already behind.\n\nWe put a senior React/Next engineer in for a fixed block, so the queue moves while you hire.\n\nWorth a look?" },
-    { id: "o3", to: "Jonas Weber", company: "Ledgerloop", email: "j.weber@ledgerloop.de", step: 1, tpl: "B · Mobile modernization",
-      hook: "FUNDING_ROUND — Seed €4M, 3 weeks", score: 79, status: "draft", sendAt: "today",
-      subject: "four weeks after the seed", body: "Jonas — four weeks past the seed, the hiring plan usually outruns the engineering one.\n\nIf the mobile rewrite is on the list and nobody owns it, we do that as a fixed block.\n\nWorth 30 minutes?" },
-    { id: "o4", to: "Sanne de Vries", company: "Fieldnote", email: "sanne@fieldnote.nl", step: 1, tpl: "C · AI-built app risk review",
-      hook: "TECH_STACK — Bolt.new artifacts", score: 82, status: "draft", sendAt: "tomorrow",
-      subject: "six pages, no schema", body: "Sanne — six pages, all Bolt-built, no schema markup.\n\nThat's fine for a demo and expensive the moment search or a paying customer shows up.\n\nThe review is two days and ends with one ranked list, not a rebuild.\n\nInterested?" },
-    { id: "o5", to: "Marcus Bell", company: "Kestrel Pay", email: "marcus@kestrelpay.com", step: 1, tpl: "A · React/Next capacity",
-      hook: "INCUMBENT_AGENCY — footer credit", score: 58, status: "hold", sendAt: "held",
-      subject: "your build partner", body: "Marcus — your site credits a build partner in the footer.\n\nNot pitching against them. Teams your size usually have one project the agency is too slow for, and that is the gap we fill.\n\nWorth comparing notes?" }
-  ],
-  convos: [
-    { id: "v1", from: "Priya Raman", company: "Northwind Labs", email: "priya@northwindlabs.com", intent: "interested", status: "needs_you",
-      when: "18m ago", unread: true,
-      thread: [
-        { who: "You", me: true, body: "Priya — your site is running on Lovable and Supabase, and the demo holds up.\n\nWhat usually doesn't: permissions, failure paths, and anything that touches money." },
-        { who: "Priya Raman", body: "This is uncomfortably accurate. We're two weeks from a first paying customer and I know the auth layer is thin.\n\nWhat does the review actually cover?" }
-      ],
-      draft: "Priya — five things, in this order: who can call what, what happens when Supabase is slow, what the app does with a failed write, where money or PII is trusted client-side, and what breaks on a cold start.\n\nYou get a ranked list with the one fix that matters first, plus a 30-minute walkthrough. Two working days.\n\nWant to start Monday?" },
-    { id: "v2", from: "Jonas Weber", company: "Ledgerloop", email: "j.weber@ledgerloop.de", intent: "defer", status: "snoozed",
-      when: "3h ago", unread: false,
-      thread: [
-        { who: "You", me: true, body: "Jonas — four weeks past the seed, the hiring plan usually outruns the engineering one." },
-        { who: "Jonas Weber", body: "Right timing but wrong quarter. Ping me in Q2 and we'll talk about the mobile rewrite." }
-      ],
-      draft: "Understood — I'll come back in April. If the rewrite gets pulled forward before then, just say the word.", snooze: "2027-04-01" },
-    { id: "v3", from: "Amelia Frost", company: "Hawthorn Health", email: "a.frost@hawthornhealth.co.uk", intent: "referral", status: "open",
-      when: "1d ago", unread: true,
-      thread: [
-        { who: "You", me: true, body: "Amelia — you're hiring a Head of Engineering twelve days in." },
-        { who: "Amelia Frost", body: "Not my call on vendors — that will be the new Head of Engineering. Copy Tom Aldridge, he's covering it." }
-      ],
-      draft: "Thanks Amelia — I'll take it to Tom and keep you out of the thread." }
-  ],
-  suppressed: [
-    { value: "someone@bramble.studio", reason: "opt-out", source: "inbound", at: "Nov 28" },
-    { value: "kestrelpay.com", reason: "bounce (5.1% domain rate)", source: "sender", at: "Nov 26" }
-  ],
-  signals: [
-    { code: "TECH_STACK", label: "Tech stack", cat: "profile", status: "confirmed", cost: "free", hits: 61 },
-    { code: "HIRING_ROLE", label: "Hiring role", cat: "profile", status: "confirmed", cost: "free", hits: 44 },
-    { code: "FUNDING_ROUND", label: "Funding round", cat: "profile", status: "confirmed", cost: "free", hits: 12 },
-    { code: "NO_SCHEMA_MARKUP", label: "No schema markup", cat: "profile", status: "confirmed", cost: "free", hits: 38 },
-    { code: "BLOG_STALE", label: "Blog stale", cat: "profile", status: "confirmed", cost: "free", hits: 21 },
-    { code: "BLOCKS_AI_CRAWLERS", label: "Blocks AI crawlers", cat: "profile", status: "confirmed", cost: "free", hits: 6 },
-    { code: "AI_BUILT_APP", label: "AI-built app", cat: "profile", status: "confirmed", cost: "free", hits: 17 },
-    { code: "INCUMBENT_AGENCY", label: "Incumbent agency", cat: "profile", status: "confirmed", cost: "free", hits: 9 },
-    { code: "SERP_RANK", label: "SERP rank", cat: "discovery", status: "proposed", cost: "$0.006", hits: 0 },
-    { code: "MAPS_RANK", label: "Maps rank", cat: "discovery", status: "proposed", cost: "$0.002", hits: 0 },
-    { code: "REVIEW_RATING", label: "Review rating", cat: "discovery", status: "proposed", cost: "$0.002", hits: 0 }
-  ],
-  integrations: [
-    { name: "SERPER_API_KEY", label: "Serper — web search", set: true, test: "ok, 42ms", used: "discovery" },
-    { name: "ENRICH_API_KEY", label: "Enrich — people + verification", set: true, test: "ok, 1,240 credits", used: "leads, verify" },
-    { name: "REOON_API_KEY", label: "Reoon — verification fallback", set: true, test: "ok", used: "verify" },
-    { name: "ANTHROPIC_API_KEY", label: "Anthropic — writer + replies", set: false, test: "not set", used: "write, replies" },
-    { name: "DATAFORSEO_B64", label: "DataForSEO — rank signals", set: false, test: "not set", used: "signals (off)" }
-  ],
-  events: [
-    ["18m", "reply", "Priya Raman replied · interested · reply drafted", "needs you"],
-    ["1h", "send", "11 sent from rohit@outworldbuilds.xyz · 0 bounces", ""],
-    ["2h", "enrich", "Northwind Labs · 2 people · 22 credits", ""],
-    ["4h", "score", "18 companies scored · 6 above 75", ""],
-    ["6h", "profile", "197 companies profiled · 3 blocked by robots.txt", ""],
-    ["9h", "discovery", "ICP search · 42 companies kept · 61 listicles dropped", ""]
-  ]
+  project: { name: "", domain: "" },
+  mailboxes: [],
+  icp: { industries: [], size: "", titles: [], geo: [], triggers: [], exclude: [] },
+  offers: [],
+  companies: [],
+  excluded: [],
+  templates: [],
+  outbox: [],
+  convos: [],
+  suppressed: [],
+  signals: [],
+  integrations: [],
+  events: [],
+  sentToday: 0,
+  sentCap: 0,
+  replies: 0,
+  needsYou: 0,
+  sending: { postal_address: "", optout: "", max_credits: 100, daily_sends: 50,
+    per_company_per_day: 2, bounce_kill: 5, quiet_start: "22:00", quiet_end: "07:00",
+    timezone: "Asia/Kolkata", catch_all: false, stop_on_reply: true, require_approval: true }
 };
+let S = JSON.parse(JSON.stringify(EMPTY_STATE));
+
+/* The pages are static files, so the API has an absolute base. Override with
+   ?api=http://host:port or localStorage.setItem("barney_api", "..."). */
+let savedApi = "";
+try { savedApi = localStorage.getItem("barney_api") || ""; } catch {}
+const API_ORIGIN = (new URLSearchParams(location.search).get("api") || savedApi || "http://127.0.0.1:8080").replace(/\/$/, "");
+const API = API_ORIGIN + "/api/v1";
+
+async function api(method, path, body) {
+  const res = await fetch(API + path, {
+    method,
+    headers: body ? { "content-type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined
+  });
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (!res.ok) throw new Error((data && data.error) || (res.status + " " + res.statusText));
+  return data;
+}
+
+async function refresh() {
+  const view = S.view;
+  S = await api("GET", "/ui/state");
+  S.view = view;
+  if (previewId && !S.outbox.some(o => o.id === previewId)) previewId = S.outbox[0] ? S.outbox[0].id : "";
+  if (activeConvo && !S.convos.some(c => c.id === activeConvo)) activeConvo = S.convos[0] ? S.convos[0].id : "";
+  if (!S.templates.some(t => t.id === activeTpl)) activeTpl = S.templates[0] ? S.templates[0].id : "";
+  render();
+}
+
+async function act(promise, okMsg) {
+  try {
+    const result = await promise;
+    await refresh();
+    if (okMsg) toast(okMsg);
+    return result;
+  } catch (err) {
+    toast(err.message || String(err));
+    return null;
+  }
+}
 
 const el = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -467,13 +385,17 @@ function renderNav() {
     `<button data-view="settings" class="${S.view === "settings" ? "active" : ""}"><span class="ico">⚙</span>Settings</button>` +
     `<button data-view="setup" class="${S.view === "setup" ? "active" : ""}"><span class="ico">✦</span>Setup guide</button>`;
 
+  el("pj-name").textContent = S.project.name || "New project";
+  el("pj-dom").textContent = S.project.domain || "no site yet";
   const mb = S.mailboxes;
+  const enrich = S.integrations.find(i => i.name === "ENRICH_API_KEY") || {};
+  const credits = (String(enrich.test || "").match(/([\d,.]+)\s*credits/) || [])[1] || "—";
   el("sidefoot").innerHTML =
     `<div class="row"><span>Mailboxes</span><b>${mb.length}</b></div>` +
     mb.map(m => `<div class="row"><span><span class="dot ${m.status === "ok" ? "ok" : "warn"}"></span>${esc(m.email.split("@")[0])}@…</span><span>${m.allowance}/${m.cap}</span></div>`).join("") +
-    `<div class="row" style="margin-top:.35rem"><span>Enrich credits</span><b>1,240</b></div>` +
-    `<div class="row"><span>Today's sends</span><b>11 / 22</b></div>
-    <div class="row" style="margin-top:.4rem"><a href="/tracker.html">Build progress →</a></div>`;
+    `<div class="row" style="margin-top:.35rem"><span>Enrich credits</span><b>${esc(credits)}</b></div>` +
+    `<div class="row"><span>Today's sends</span><b>${S.sentToday} / ${S.sentCap}</b></div>
+    <div class="row" style="margin-top:.4rem"><a href="tracker.html">Build progress →</a></div>`;
 }
 
 function topbar(title, crumb) {
@@ -487,22 +409,26 @@ function checklist() {
     { t: "Add your site", d: "We read the site and draft the ICP and offers.", done: S.onboarded, go: "setup" },
     { t: "Review the ICP", d: "Industries, size, titles, geography and tech triggers.", done: S.onboarded, go: "setup" },
     { t: "Connect a mailbox", d: "Gmail or Microsoft. Warmup starts on first send.", done: S.mailboxes.length > 0, go: "settings" },
-    { t: "Approve the first sequence", d: `${counts().drafts} drafts waiting in the outbox.`, done: S.outbox.some(o => o.status === "sent"), go: "outbox" }
+    { t: "Approve the first sequence", d: `${counts().drafts} drafts waiting in the outbox.`, done: S.sentToday > 0, go: "outbox" }
   ];
   return items;
 }
 
 function renderToday() {
-  topbar("Today", "Outworld Concepts");
-  const t = S.templates, sent = 11, replies = 2;
+  topbar("Today", S.project.name || "No project yet");
+  const t = S.templates;
   const ck = checklist();
   const doneN = ck.filter(i => i.done).length;
+  const prospects = S.companies.reduce((n, c) => n + c.prospects.length, 0);
+  const verified = S.companies.reduce((n, c) => n + c.prospects.filter(p => p.status === "verified").length, 0);
+  const snoozed = S.convos.filter(c => c.status === "snoozed").length;
+  const running = S.templates.filter(x => x.on).length;
   return `
   <div class="grid g4">
-    <div class="stat"><div class="l">Leads</div><div class="v">${S.companies.length}</div><div class="s">${S.companies.reduce((n, c) => n + c.prospects.length, 0)} prospects · 4 verified</div></div>
-    <div class="stat"><div class="l">Sent today</div><div class="v">${sent}</div><div class="s">of 22 allowed across 2 mailboxes</div></div>
-    <div class="stat"><div class="l">Replies</div><div class="v">${replies}</div><div class="s">2 need you · 1 snoozed</div></div>
-    <div class="stat"><div class="l">Awaiting approval</div><div class="v">${counts().drafts}</div><div class="s">3 sequences running</div></div>
+    <div class="stat"><div class="l">Leads</div><div class="v">${S.companies.length}</div><div class="s">${prospects} prospects · ${verified} verified</div></div>
+    <div class="stat"><div class="l">Sent today</div><div class="v">${S.sentToday}</div><div class="s">of ${S.sentCap} allowed across ${S.mailboxes.length} mailbox${S.mailboxes.length === 1 ? "" : "es"}</div></div>
+    <div class="stat"><div class="l">Replies</div><div class="v">${S.replies}</div><div class="s">${S.needsYou} need you · ${snoozed} snoozed</div></div>
+    <div class="stat"><div class="l">Awaiting approval</div><div class="v">${counts().drafts}</div><div class="s">${running} sequence${running === 1 ? "" : "s"} running</div></div>
   </div>
 
   ${S.mailboxes.some(m => !m.dmarc) ? `
@@ -533,7 +459,7 @@ function renderToday() {
           </div>`).join("")}
         <div class="check">
           <div class="mk">✉</div>
-          <div><div class="t">${counts().drafts} drafts ready</div><div class="d">${S.outbox.filter(o => o.status === "draft").length} across 3 sequences · oldest 2 days</div></div>
+          <div><div class="t">${counts().drafts} drafts ready</div><div class="d">${S.outbox.filter(o => o.status === "draft").length} across ${running} sequences</div></div>
           <button class="btn sm act" data-view="outbox">Open outbox</button>
         </div>
       </div>
@@ -553,7 +479,7 @@ function renderToday() {
       <h2 class="sec">Recent activity</h2>
       <div class="card pad">
         ${S.events.map(([w, k, t, flag]) => `
-          <div class="evt"><time>${esc(w)} ago</time><span>${esc(t)}</span><span class="tag ${flag ? "acc" : ""}">${esc(k)}</span></div>`).join("")}
+          <div class="evt"><time>${esc(w === "now" ? "now" : w + " ago")}</time><span>${esc(t)}</span><span class="tag ${flag ? "acc" : ""}">${esc(k)}</span></div>`).join("")}
       </div>
     </div>
   </div>`;
@@ -693,15 +619,18 @@ function renderSetup() {
 
 /* ============================ leads ============================ */
 function renderLeads() {
+  const high = S.companies.filter(c => c.score >= 75).length;
+  const aiBuilt = S.companies.filter(c => c.signals.some(([code, note]) => code === "AI_BUILT_APP" || /lovable|bolt|replit|v0/i.test(note))).length;
+  const hiring = S.companies.filter(c => c.signals.some(([code]) => code === "HIRING_ROLE")).length;
   topbar("Leads", `${S.companies.length} companies · ${S.companies.reduce((n, c) => n + c.prospects.length, 0)} prospects`);
   return `
   <div class="rowline spread" style="margin-bottom:.8rem">
     <div class="chips">
       <span class="chip on">All ${S.companies.length}</span>
-      <span class="chip">Score 75+ 3</span>
-      <span class="chip">AI-built 2</span>
-      <span class="chip">Hiring 2</span>
-      <span class="chip">Excluded 1</span>
+      <span class="chip">Score 75+ ${high}</span>
+      <span class="chip">AI-built ${aiBuilt}</span>
+      <span class="chip">Hiring ${hiring}</span>
+      <span class="chip">Excluded ${S.excluded.length}</span>
     </div>
     <div class="rowline" style="gap:.4rem">
       <button class="btn sm" data-act="import-domains">Import domains</button>
@@ -722,7 +651,7 @@ function renderLeads() {
             <td><div class="chips">${c.signals.slice(0, 2).map(([code]) => `<span class="tag">${esc(code.toLowerCase().replace(/_/g, " "))}</span>`).join("")}</div></td>
             <td class="small">${c.prospects.length} · ${c.prospects.filter(p => p.status === "verified").length} verified</td>
             <td><span class="score"><span>${c.score}</span><span class="bar"><span style="width:${c.score}%"></span></span></span></td>
-            <td><button class="btn sm" data-act="noop">Enroll</button></td>
+            <td><button class="btn sm" data-act="enroll-one" data-id="${c.id}">Enroll</button></td>
           </tr>
           <tr class="lead-detail" data-detail="${c.id}" style="display:none"><td colspan="6">
             <div class="lead-inner">
@@ -731,7 +660,7 @@ function renderLeads() {
                 <ul class="siglist">
                   ${c.signals.map(([code, note]) => `<li><span class="c mono">${esc(code)}</span><span>${esc(note)}</span></li>`).join("")}
                 </ul>
-                <div class="tiny muted" style="margin-top:.5rem">Offer picked: <b>${esc(c.signals.some(s => s[0] === "TECH_STACK") ? "C · AI-built app risk review" : "A · React/Next capacity")}</b></div>
+                <div class="tiny muted" style="margin-top:.5rem">Offer picked: <b>${esc((S.offers.find(o => o.on && c.signals.some(([code]) => o.signal.toUpperCase().includes(code))) || S.offers.find(o => o.on) || {}).name || "no enabled offer")}</b></div>
               </div>
               <div>
                 <div class="tiny muted" style="margin-bottom:.3rem">PEOPLE</div>
@@ -761,10 +690,13 @@ function renderLeads() {
 }
 
 /* ============================ sequences ============================ */
-let activeTpl = "t3";
+let activeTpl = "";
 function renderSequences() {
-  topbar("Sequences", `${S.templates.length} templates · 58 enrolled`);
-  const t = S.templates.find(x => x.id === activeTpl) || S.templates[0];
+  const enrolledTotal = S.templates.reduce((n, x) => n + x.enrolled, 0);
+  const enrollable = S.companies.filter(c => c.prospects.some(p => p.status === "verified" || p.status === "risky")).length;
+  topbar("Sequences", `${S.templates.length} templates · ${enrolledTotal} enrolled`);
+  const t = S.templates.find(x => x.id === activeTpl) || S.templates[0] ||
+    { id: "", name: "No templates yet", on: false, steps: [], enrolled: 0, replyRate: "—" };
   return `<div class="split">
     <div>
       <h2 class="sec">Templates <span class="n">one per offer</span></h2>
@@ -777,18 +709,14 @@ function renderSequences() {
 
       <h2 class="sec">Enrolled</h2>
       <div class="card pad small">
-        <div class="rowline spread" style="padding:.25rem 0"><span>Northwind Labs · Priya Raman</span><span class="tag">step 1 · draft</span></div>
-        <div class="rowline spread" style="padding:.25rem 0"><span>Hawthorn Health · Amelia Frost</span><span class="tag">step 1 · draft</span></div>
-        <div class="rowline spread" style="padding:.25rem 0"><span>Ledgerloop · Jonas Weber</span><span class="tag ok">replied · defer</span></div>
-        <div class="rowline spread" style="padding:.25rem 0"><span>Fieldnote · Sanne de Vries</span><span class="tag">step 1 · draft</span></div>
-        <div class="tiny muted" style="margin-top:.5rem">+ 54 more</div>
+        ${S.outbox.slice(0, 6).map(o => `<div class="rowline spread" style="padding:.25rem 0"><span>${esc(o.company)} · ${esc(o.to)}</span><span class="tag ${o.status === "hold" ? "warn" : "ok"}">${o.status === "hold" ? "held" : `step ${o.step} · ${esc(o.status)}`}</span></div>`).join("") || `<div class="empty">No one enrolled yet.</div>`}
       </div>
     </div>
 
     <div>
       <div class="rowline spread" style="margin-bottom:.6rem">
         <h2 class="sec" style="margin:0">${esc(t.name)}</h2>
-        <label class="switch"><input type="checkbox" ${t.on ? "checked" : ""} data-act="toggle-tpl" data-id="${t.id}"><span class="tiny muted">running</span></label>
+        <label class="switch"><input type="checkbox" ${t.on ? "checked" : ""} ${t.id ? "" : "disabled"} data-act="toggle-tpl" data-id="${t.id}"><span class="tiny muted">running</span></label>
       </div>
       ${t.steps.map((st, i) => `
         <div class="stepbox">
@@ -804,7 +732,7 @@ function renderSequences() {
           </div>
         </div>`).join("")}
       <div class="rowline" style="gap:.5rem">
-        <button class="btn primary" data-act="enroll">Enroll 6 companies (draft)</button>
+        <button class="btn primary" data-act="enroll" ${(!t.id || !enrollable) ? "disabled" : ""}>Enroll ${enrollable} companies (draft)</button>
         <button class="btn sm" data-act="noop">Add step</button>
         <span class="tiny muted">drafts land in the outbox for approval</span>
       </div>
@@ -827,7 +755,7 @@ function renderOutbox() {
   <div class="split">
     <div class="card" style="overflow:hidden">
       <div class="bulkbar">
-        <input type="checkbox" id="selall" ${drafts.length && drafts.every(o => sel.has(o.id)) ? "checked" : ""} />
+        <input type="checkbox" id="selall" data-act="selall" ${drafts.length && drafts.every(o => sel.has(o.id)) ? "checked" : ""} />
         <span>${sel.size ? `${sel.size} selected` : "Select all"}</span>
         <span style="flex:1"></span>
         <button class="btn sm" data-act="bulk-reject" ${sel.size ? "" : "disabled"}>Reject</button>
@@ -858,8 +786,8 @@ function renderOutbox() {
           <div class="h">To <b>${esc(cur.email)}</b><br>Subject <b>${esc(cur.subject)}</b></div>
           <div class="body">${esc(cur.body)}</div>
           <div class="foot">--
-Not interested? Reply "no thanks" and I won't email again.
-WeWork Chromium, JVLR, Mumbai 400072, India</div>
+${esc(S.sending.optout || "")}
+${esc(S.sending.postal_address || "")}</div>
         </div>
         <div class="rowline" style="margin-top:.6rem;gap:.4rem">
           <span class="tiny muted">hook used:</span><span class="tag acc">${esc(cur.hook)}</span>
@@ -882,11 +810,12 @@ WeWork Chromium, JVLR, Mumbai 400072, India</div>
 /* ============================ inbox ============================ */
 let activeConvo = "v1";
 function renderInbox() {
-  topbar("Inbox", `${S.convos.length} conversations · 2 need you`);
+  topbar("Inbox", `${S.convos.length} conversations · ${S.needsYou} need you`);
+  if (!S.convos.length) return `<div class="empty">No conversations yet. Replies land here after a poll.</div>`;
   const c = S.convos.find(x => x.id === activeConvo) || S.convos[0];
   return `<div class="split">
     <div class="card" style="overflow:hidden">
-      <div class="bulkbar"><span>Needs you</span><span style="flex:1"></span><span class="tag">2</span></div>
+      <div class="bulkbar"><span>Needs you</span><span style="flex:1"></span><span class="tag">${S.needsYou}</span></div>
       ${S.convos.map(x => `
         <div class="ob ${x.id === activeConvo ? "sel" : ""}" data-act="open-convo" data-id="${x.id}" style="grid-template-columns:minmax(0,1fr) auto">
           <div style="min-width:0">
@@ -985,7 +914,7 @@ function renderSettings() {
   <div class="card">
     <table><thead><tr><th>Sending address</th><th>Provider</th><th>Warmup</th><th>Today</th><th></th></tr></thead>
       <tbody>${S.mailboxes.map(m => `<tr>
-        <td><b class="small">${esc(m.email)}</b><div class="tiny muted">${esc(S.project.domain)} · SPF ok · ${m.dmarc ? "DMARC ok" : "DMARC missing"}</div></td>
+        <td><b class="small">${esc(m.email)}</b><div class="tiny muted">${esc(S.project.domain || "no domain")} · ${m.dmarc ? "DMARC ok" : "DMARC missing"}</div></td>
         <td class="small">${esc(m.provider)}</td>
         <td><div class="small">day ${m.warmupDay} of 14</div><div class="progress" style="width:90px;margin-top:.25rem"><span style="width:${Math.round(m.warmupDay / 14 * 100)}%;background:var(--accent)"></span></div></td>
         <td class="small">${m.allowance} / ${m.cap}</td>
@@ -999,27 +928,27 @@ function renderSettings() {
       <h2 class="sec">Sending rules</h2>
       <div class="card pad">
         <label class="switch" style="display:flex;margin-bottom:.6rem"><input type="checkbox" checked disabled><span>Require approval before every send</span></label>
-        <label class="switch" style="display:flex;margin-bottom:.6rem"><input type="checkbox"><span>Send to catch-all (risky) addresses</span></label>
-        <label class="switch" style="display:flex;margin-bottom:.6rem"><input type="checkbox" checked><span>Company-wide stop on reply or opt-out</span></label>
+        <label class="switch" style="display:flex;margin-bottom:.6rem"><input type="checkbox" ${S.sending.catch_all ? "checked" : ""} disabled><span>Send to catch-all (risky) addresses</span></label>
+        <label class="switch" style="display:flex;margin-bottom:.6rem"><input type="checkbox" ${S.sending.stop_on_reply ? "checked" : ""} disabled><span>Company-wide stop on reply or opt-out</span></label>
         <div class="grid g2" style="margin-top:.8rem">
-          <div class="field"><label>Daily sends, all mailboxes</label><input value="50" /></div>
-          <div class="field"><label>Per company, per day</label><input value="2" /></div>
-          <div class="field"><label>Bounce kill switch</label><input value="5%" /></div>
-          <div class="field"><label>Quiet hours</label><input value="22:00–07:00 Asia/Kolkata" /></div>
+          <div class="field"><label>Daily sends, all mailboxes</label><input value="${S.sending.daily_sends}" readonly /></div>
+          <div class="field"><label>Per company, per day</label><input value="${S.sending.per_company_per_day}" readonly /></div>
+          <div class="field"><label>Bounce kill switch</label><input value="${S.sending.bounce_kill}%" readonly /></div>
+          <div class="field"><label>Quiet hours</label><input value="${esc(S.sending.quiet_start + "–" + S.sending.quiet_end + " " + S.sending.timezone)}" readonly /></div>
         </div>
       </div>
     </div>
     <div>
       <h2 class="sec">Compliance &amp; data</h2>
       <div class="card pad">
-        <div class="field"><label>Postal address in footer</label><input value="WeWork Chromium, JVLR, Mumbai 400072, India" /></div>
-        <div class="field"><label>Opt-out line</label><input value='Not interested? Reply "no thanks" and I won&#39;t email again.' /></div>
-        <div class="field"><label>Budget: enrich credits per run</label><input value="100" /><span class="hint">Default 100 ≈ 9 domains at ~11 credits each. Hard stop, not a target.</span></div>
+        <div class="field"><label>Postal address in footer</label><input value="${esc(S.sending.postal_address || "")}" readonly /></div>
+        <div class="field"><label>Opt-out line</label><input value="${esc(S.sending.optout || "")}" readonly /></div>
+        <div class="field"><label>Budget: enrich credits per run</label><input value="${S.sending.max_credits}" readonly /><span class="hint">Hard stop per run, not a target. Set sending.max_credits in settings to change it.</span></div>
         <div class="rowline" style="gap:.4rem;margin-top:.4rem">
           <button class="btn sm" data-act="export">Export data</button>
           <button class="btn sm" data-act="backup">Backup now</button>
         </div>
-        <div class="tiny muted" style="margin-top:.6rem">Schema v5 · last backup 2 hours ago · 19 tables</div>
+        <div class="tiny muted" style="margin-top:.6rem">Local SQLite · backups land in data/backups/</div>
       </div>
     </div>
   </div>`;
@@ -1033,108 +962,220 @@ const VIEWS = {
 function render() {
   renderNav();
   el("view").innerHTML = VIEWS[S.view] ? VIEWS[S.view]() : `<div class="empty">Unknown view</div>`;
-  if (S.view === "setup" && S.analysing) {
-    setTimeout(() => { S.analysing = false; S.setupStep = 1; render(); }, 1900);
-  }
+  const pause = document.querySelector('[data-act="pause"]');
+  if (pause) pause.textContent = S.paused ? "Resume" : "Pause all";
+  [...sel].forEach(oid => { if (!S.outbox.some(o => o.id === oid)) sel.delete(oid); });
 }
 
-document.addEventListener("click", (e) => {
+document.addEventListener("click", async (e) => {
   const t = e.target.closest("[data-view],[data-act]");
   if (!t) return;
   if (t.dataset.act === "close-modal") return;
-  if (t.dataset.view) { e.preventDefault(); S.view = t.dataset.view; closeModal(); render(); return; }
-  const act = t.dataset.act;
+  if (t.dataset.view) {
+    e.preventDefault();
+    S.view = t.dataset.view;
+    if (t.dataset.convo) activeConvo = t.dataset.convo;
+    closeModal();
+    render();
+    return;
+  }
+  const action = t.dataset.act;
   const id = t.dataset.id;
 
-  switch (act) {
+  switch (action) {
     case "analyse": {
       const v = el("site-input") ? el("site-input").value.trim() : "";
-      if (v) { try { S.project.domain = new URL(v.startsWith("http") ? v : "https://" + v).hostname.replace(/^www\./, ""); } catch {} }
-      el("pj-dom").textContent = S.project.domain;
+      if (!v) { toast("Enter a site first"); break; }
       S.analysing = true; S.view = "setup"; S.setupStep = 0; render();
       toast("Reading the site — ICP and offers will be drafted");
+      try {
+        await api("POST", "/setup/analyse", { domain: v });
+        S.analysing = false;
+        await refresh();
+      } catch (err) {
+        S.analysing = false;
+        render();
+        toast(err.message || String(err));
+      }
       break;
     }
     case "toggle-offer": {
-      const o = S.offers.find(x => x.id === id); if (o) o.on = !o.on; render(); break;
+      const o = S.offers.find(x => x.id === id);
+      if (o) o.on = !o.on;
+      render();
+      break;
     }
-    case "setup-next": S.setupStep = 2; render(); break;
+    case "setup-next": {
+      const inputs = [...document.querySelectorAll("#view .field input")];
+      const list = i => (inputs[i] ? inputs[i].value : "").split(",").map(v => v.trim()).filter(Boolean);
+      const icp = {
+        industries: list(0), size: inputs[1] ? inputs[1].value.trim() : "",
+        titles: list(2), geo: list(3), triggers: list(4), exclude: list(5)
+      };
+      await act(api("POST", "/setup/apply", {
+        domain: S.project.domain, icp, offers: S.offers, product_text: ""
+      }), "ICP and offers saved");
+      break;
+    }
     case "back": S.setupStep = Math.max(0, S.setupStep - 1); render(); break;
-    case "finish-setup": S.onboarded = true; S.setupStep = 3; render(); toast("Setup complete"); break;
+    case "finish-setup": await act(api("POST", "/setup/complete", {}), "Setup complete"); break;
     case "open-today": S.view = "today"; render(); break;
-    case "run-discovery": toast("Discovery queued — 42 companies kept, 61 listicles dropped"); break;
+    case "run-discovery":
+    case "discover":
+      try {
+        await api("POST", "/discover", {});
+        toast("Discovery queued — the worker will report what it kept");
+        await refresh();
+      } catch (err) {
+        toast(err.message || String(err));
+      }
+      break;
     case "add-mailbox": openMailboxModal(); break;
-    case "test-mailbox": toast("SMTP login ok · IMAP login ok (no message sent)"); break;
+    case "test-mailbox":
+      await act(api("POST", `/mailboxes/${id}/test`, {}), "SMTP login ok · IMAP login ok (no message sent)");
+      break;
     case "toggle-lead": {
       const row = document.querySelector(`[data-detail="${id}"]`);
       if (row) row.style.display = row.style.display === "none" ? "" : "none";
       break;
     }
     case "import-domains": openImportModal(); break;
-    case "discover": toast("Discovery running — ICP: SaaS, fintech, healthcare tech · 4 countries"); break;
-    case "find-more": toast("Enrich: 1 more contact found · 11 credits"); break;
-    case "suppress": toast(`Suppressed ${t.dataset.domain} — pending steps cancelled`); break;
+    case "find-more": toast("Enrich runs on the next heartbeat — no extra credits spent now"); break;
+    case "suppress":
+      await act(api("POST", "/suppressions", { value: t.dataset.domain, kind: "domain", reason: "manual" }), `Suppressed ${t.dataset.domain} · pending steps cancelled`);
+      break;
     case "pick-tpl": activeTpl = id; render(); break;
     case "toggle-tpl": {
-      const x = S.templates.find(y => y.id === id); if (x) x.on = !x.on; render(); break;
+      const x = S.templates.find(y => y.id === id);
+      const status = x && x.on ? "paused" : "active";
+      await act(api("PATCH", `/campaigns/${id}`, { status }), status === "active" ? "Sequence running" : "Sequence paused");
+      break;
     }
     case "preview-step": openPreviewModal(t.dataset.tpl, +t.dataset.step); break;
-    case "enroll": toast("6 companies enrolled · 12 drafts created for approval"); break;
+    case "enroll": {
+      const tpl = S.templates.find(x => x.id === activeTpl) || S.templates[0];
+      if (!tpl) { toast("Create a sequence first"); break; }
+      const ids = S.companies.filter(c => c.prospects.some(p => p.status === "verified" || p.status === "risky")).map(c => c.id);
+      if (!ids.length) { toast("No verified prospects to enroll"); break; }
+      const result = await act(api("POST", "/campaigns/enroll", { template_id: tpl.id, company_ids: ids }));
+      if (result) toast(`${ids.length} companies enrolled · ${result.drafts} drafts for approval`);
+      break;
+    }
+    case "enroll-one": {
+      const tpl = S.templates.find(x => x.id === activeTpl) || S.templates[0];
+      if (!tpl) { toast("Create a sequence first"); break; }
+      const result = await act(api("POST", "/campaigns/enroll", { template_id: tpl.id, company_ids: [id] }));
+      if (result) toast(`${result.drafts} drafts created for approval`);
+      break;
+    }
     case "preview": previewId = id; render(); break;
     case "sel": {
       e.preventDefault();
       if (sel.has(id)) sel.delete(id); else sel.add(id);
-      render(); break;
+      render();
+      break;
+    }
+    case "selall": {
+      e.preventDefault();
+      const all = S.outbox.filter(o => o.status !== "sent");
+      if (all.every(o => sel.has(o.id))) sel.clear();
+      else all.forEach(o => sel.add(o.id));
+      render();
+      break;
     }
     case "bulk-approve": {
-      const n = sel.size;
-      S.outbox = S.outbox.map(o => sel.has(o.id) ? { ...o, status: "approved", sendAt: "today" } : o);
-      sel.clear(); render(); toast(`${n} approved — scheduled inside today's send window`); break;
+      const ids = [...sel];
+      if (!ids.length) break;
+      for (const oid of ids) {
+        try { await api("POST", `/outbox/${oid}/approve`, {}); } catch {}
+      }
+      sel.clear();
+      await refresh();
+      toast(`${ids.length} approved — scheduled inside today's send window`);
+      break;
     }
     case "bulk-reject": {
-      const n = sel.size;
-      S.outbox = S.outbox.filter(o => !sel.has(o.id));
-      sel.clear(); render(); toast(`${n} rejected · reason recorded`); break;
+      const ids = [...sel];
+      if (!ids.length) break;
+      await act(api("POST", "/outbox/reject", { ids }), `${ids.length} rejected · reason recorded`);
+      sel.clear();
+      break;
     }
-    case "approve-one": {
-      const o = S.outbox.find(x => x.id === id);
-      if (o) { o.status = "approved"; o.sendAt = "today"; }
-      sel.delete(id); render(); toast("Approved — will send inside the window"); break;
+    case "approve-one":
+      await act(api("POST", `/outbox/${id}/approve`, {}), "Approved — will send inside the window");
+      break;
+    case "edit-draft": {
+      const cur = S.outbox.find(o => o.id === previewId) || S.outbox[0];
+      if (!cur) break;
+      const subject = prompt("Subject", cur.subject);
+      if (subject === null) break;
+      const body = prompt("Body", cur.body);
+      if (body === null) break;
+      await act(api("PATCH", `/outbox/${cur.id}`, { subject, body }), "Draft updated");
+      break;
     }
-    case "edit-draft": toast("Draft editor opens here (mock)"); break;
     case "open-convo": activeConvo = id; S.view = "inbox"; render(); break;
     case "send-reply": {
       const c = S.convos.find(x => x.id === activeConvo);
-      if (c) { c.status = "replied"; c.unread = false; }
-      render(); toast("Reply sent · sequence cancelled for the company"); break;
+      if (!c || !c.draft_id) { toast("No reply drafted yet"); break; }
+      await act(api("POST", `/outbox/${c.draft_id}/approve`, {}), "Reply approved · sequence cancelled for the company");
+      break;
     }
-    case "edit-reply": toast("Reply editor opens here (mock)"); break;
+    case "edit-reply": {
+      const c = S.convos.find(x => x.id === activeConvo);
+      if (!c || !c.draft_id) { toast("No reply drafted yet"); break; }
+      const body = prompt("Reply", c.draft);
+      if (body === null) break;
+      await act(api("PATCH", `/outbox/${c.draft_id}`, { body }), "Reply updated");
+      break;
+    }
     case "snooze": {
       const c = S.convos.find(x => x.id === activeConvo);
-      if (c) { c.status = "snoozed"; c.snooze = "2027-03-04"; }
-      render(); toast("Snoozed 90 days — will resurface in Today"); break;
+      if (c) await act(api("POST", `/conversations/${c.id}/snooze`, { days: 90 }), "Snoozed 90 days — will resurface in Today");
+      break;
     }
     case "optout": {
       const c = S.convos.find(x => x.id === activeConvo);
-      if (c) { S.suppressed.push({ value: c.email, reason: "opt-out", source: "manual", at: "now" }); c.status = "closed"; }
-      render(); toast("Opt-out recorded · domain suppressed"); break;
-    }
-    case "toggle-signal": {
-      const s = S.signals.find(x => x.code === t.dataset.code);
-      if (s) s.status = s.status === "confirmed" ? "proposed" : "confirmed";
-      render(); break;
-    }
-    case "test-key": toast(`${t.dataset.name}: connection ok`); break;
-    case "export": toast("Export started — CSV of companies, prospects, outbox"); break;
-    case "backup": toast("Backup written to data/backups/v5-20261204.db"); break;
-    case "pause": {
-      S.paused = !S.paused;
-      t.textContent = S.paused ? "Resume" : "Pause all";
-      toast(S.paused ? "All work paused — nothing sends, nothing polls" : "Resumed");
+      if (!c) break;
+      await act(api("POST", "/suppressions", { value: c.email, kind: "email", reason: "opt-out", conversation_id: c.id }), "Opt-out recorded · domain suppressed");
       break;
     }
+    case "toggle-signal": {
+      const sig = S.signals.find(x => x.code === t.dataset.code);
+      if (!sig) break;
+      await act(api("PATCH", `/signals/${sig.code}`, { status: sig.status === "confirmed" ? "proposed" : "confirmed" }));
+      break;
+    }
+    case "test-key": {
+      const integration = S.integrations.find(x => x.name === t.dataset.name);
+      if (!integration) break;
+      try {
+        if (!integration.set) {
+          const value = prompt(`Paste ${integration.name}`, "");
+          if (!value) break;
+          await api("POST", `/integrations/${integration.name}`, { value });
+        }
+        const result = await api("POST", `/integrations/${integration.name}/test`, {});
+        await refresh();
+        toast(`${integration.name}: ${result.test}`);
+      } catch (err) {
+        await refresh();
+        toast(`${integration.name}: ${err.message || err}`);
+      }
+      break;
+    }
+    case "export":
+      window.location.href = API + "/export";
+      toast("Export started — CSV of companies, prospects, outbox");
+      break;
+    case "backup":
+      await act(api("POST", "/backup", {}), "Backup written to data/backups/");
+      break;
+    case "pause":
+      await act(api("PUT", "/pause", { paused: !S.paused, reason: "operator" }), S.paused ? "Resumed" : "All work paused — nothing sends, nothing polls");
+      break;
     case "new-project": openProjectModal(); break;
-    case "noop": toast("Not wired in the mock"); break;
+    case "noop": toast("Not available in this build"); break;
     default: break;
   }
 });
@@ -1179,8 +1220,8 @@ function step(n, text) {
 
 function mbBody() {
   if (mbProvider === "gmail") return `
-    <div class="field"><label>Gmail address</label><input placeholder="you@yourdomain.com" /></div>
-    <div class="field"><label>App password</label><input type="password" placeholder="16 characters, no spaces" /></div>
+    <div class="field"><label>Gmail address</label><input id="mb-email" placeholder="you@yourdomain.com" /></div>
+    <div class="field"><label>App password</label><input id="mb-password" type="password" placeholder="16 characters, no spaces" /></div>
     <div class="card pad small" style="margin:.6rem 0">
       <b style="font-size:.8rem">How to get the app password</b>
       ${step(1, "Google Account → <b>Security</b> → turn on <b>2-Step Verification</b> (app passwords do not exist without it).")}
@@ -1189,33 +1230,94 @@ function mbBody() {
       ${step(4, "Paste it above. Barney tests SMTP and IMAP, then adds the mailbox.")}
       <div class="tiny muted" style="margin-top:.35rem">Works with personal Gmail and Google Workspace. No OAuth app needed.</div>
     </div>
-    <div class="field"><label>Display name</label><input placeholder="Rohit · Outworld Concepts" /></div>`;
+    <div class="field"><label>Display name</label><input id="mb-display" placeholder="Rohit · Outworld Concepts" /></div>`;
   if (mbProvider === "m365") return `
-    <div class="banner warn small">Microsoft 365 / Exchange Online disables SMTP and IMAP password auth. A work account needs the OAuth consent flow, not an app password.</div>
-    <div class="field"><label>Work email</label><input placeholder="you@yourcompany.com" /></div>
+    <div class="banner warn small">Microsoft 365 / Exchange Online disables SMTP and IMAP password auth. A work account needs an OAuth refresh token.</div>
+    <div class="field"><label>Work email</label><input id="mb-email" placeholder="you@yourcompany.com" /></div>
+    <div class="field"><label>Refresh token</label><input id="mb-refresh" type="password" placeholder="stored AES-GCM encrypted" /></div>
+    <div class="field"><label>Client ID</label><input id="mb-client" /></div>
+    <div class="field"><label>Client secret</label><input id="mb-secret" type="password" /></div>
+    <div class="field"><label>Tenant ID</label><input id="mb-tenant" placeholder="common" /></div>
     <div class="card pad small" style="margin:.6rem 0">
       <b style="font-size:.8rem">How to connect</b>
-      ${step(1, "Click <b>Connect Microsoft</b> below — a Microsoft sign-in opens in this browser.")}
-      ${step(2, "Sign in with the mailbox account and accept <b>Mail.Send</b> and <b>Mail.Read</b>.")}
-      ${step(3, "If your tenant requires it, an admin approves the app once in Entra → Enterprise applications.")}
-      ${step(4, "Barney stores the refresh token encrypted and starts polling the inbox.")}
-      <div class="tiny muted" style="margin-top:.35rem">Personal outlook.com / hotmail.com also work here. App passwords are not accepted for work accounts.</div>
+      ${step(1, "Register an app in Entra and grant <b>Mail.Send</b> and <b>Mail.Read</b>.")}
+      ${step(2, "Complete the consent flow once to obtain a refresh token.")}
+      ${step(3, "Paste the refresh token, client id and secret above.")}
+      ${step(4, "Barney tests the token, then stores it encrypted and polls the inbox.")}
     </div>
-    <div class="rowline" style="gap:.4rem"><button class="btn primary" data-act="oauth-microsoft">Connect Microsoft</button><span class="tiny muted">mock — no browser leaves this page</span></div>`;
+    <div class="field"><label>Display name</label><input id="mb-display" placeholder="Rohit · Outworld Concepts" /></div>`;
   return `
-    <div class="field"><label>Email address</label><input placeholder="you@yourdomain.com" /></div>
-    <div class="field"><label>SMTP host / port</label><input placeholder="smtp.yourdomain.com : 587" /></div>
-    <div class="field"><label>IMAP host / port</label><input placeholder="imap.yourdomain.com : 993" /></div>
-    <div class="field"><label>Username</label><input placeholder="usually the full email address" /></div>
-    <div class="field"><label>Password</label><input type="password" /></div>
-    <div class="field"><label>Display name</label><input placeholder="Rohit · Outworld Concepts" /></div>
+    <div class="field"><label>Email address</label><input id="mb-email" placeholder="you@yourdomain.com" /></div>
+    <div class="field"><label>SMTP host</label><input id="mb-host" placeholder="smtp.yourdomain.com" /></div>
+    <div class="field"><label>SMTP port</label><input id="mb-port" placeholder="587" /></div>
+    <div class="field"><label>IMAP host</label><input id="mb-imap-host" placeholder="imap.yourdomain.com" /></div>
+    <div class="field"><label>IMAP port</label><input id="mb-imap-port" placeholder="993" /></div>
+    <div class="field"><label>Username</label><input id="mb-username" placeholder="usually the full email address" /></div>
+    <div class="field"><label>Password</label><input id="mb-password" type="password" /></div>
+    <div class="field"><label>Display name</label><input id="mb-display" placeholder="Rohit · Outworld Concepts" /></div>
     <div class="tiny muted">Use STARTTLS on 587 or implicit TLS on 465 for SMTP, and 993 for IMAP. Test logs in without sending.</div>`;
 }
-document.addEventListener("click", (e) => {
+
+document.addEventListener("click", async (e) => {
   const t = e.target.closest("[data-act]");
   if (!t) return;
-  if (t.dataset.act === "mb-tab") { mbProvider = t.dataset.p; openMailboxModal(); }
-  if (t.dataset.act === "oauth-microsoft") { toast("Microsoft sign-in would open here (mock)"); }
+  const val = id => (el(id) ? el(id).value.trim() : "");
+  switch (t.dataset.act) {
+    case "mb-tab":
+      mbProvider = t.dataset.p;
+      openMailboxModal();
+      break;
+    case "save-mailbox": {
+      const provider = mbProvider === "m365" ? "microsoft" : mbProvider;
+      const body = { provider, email: val("mb-email"), display_name: val("mb-display") };
+      if (provider === "microsoft") {
+        Object.assign(body, { refresh_token: val("mb-refresh"), client_id: val("mb-client"), client_secret: val("mb-secret"), tenant_id: val("mb-tenant") });
+      } else if (provider === "gmail") {
+        Object.assign(body, { password: val("mb-password"), username: val("mb-email") });
+      } else {
+        Object.assign(body, {
+          host: val("mb-host"), port: +val("mb-port") || 587,
+          imap_host: val("mb-imap-host"), imap_port: +val("mb-imap-port") || 993,
+          username: val("mb-username") || val("mb-email"), password: val("mb-password")
+        });
+      }
+      try {
+        await api("POST", "/mailboxes", body);
+        closeModal();
+        await refresh();
+        toast("Mailbox added · SMTP and IMAP login ok");
+      } catch (err) {
+        toast(err.message || String(err));
+      }
+      break;
+    }
+    case "do-import": {
+      const text = val("import-text");
+      try {
+        const result = await api("POST", "/companies/import", { text });
+        closeModal();
+        await refresh();
+        toast(`${result.imported} domains imported · ${result.skipped} skipped`);
+      } catch (err) {
+        toast(err.message || String(err));
+      }
+      break;
+    }
+    case "create-project": {
+      const name = val("pj-new-name"), domain = val("pj-new-domain");
+      if (!domain) { toast("A site is required"); break; }
+      try {
+        await api("POST", "/projects", { name, domain });
+        closeModal();
+        await refresh();
+        toast("Project created — ICP and offers drafted");
+      } catch (err) {
+        toast(err.message || String(err));
+      }
+      break;
+    }
+    default: break;
+  }
 });
 
 function openImportModal() {
@@ -1223,30 +1325,32 @@ function openImportModal() {
     <h3>Import domains</h3>
     <div class="sub">One per line, or paste a CSV column. Existing domains are skipped; new ones get profiled immediately.</div>
     <div class="field"><label>Domains</label>
-      <textarea style="min-height:120px" placeholder="acme.com&#10;northwindlabs.com&#10;ledgerloop.de"></textarea></div>
+      <textarea id="import-text" style="min-height:120px" placeholder="acme.com&#10;northwindlabs.com&#10;ledgerloop.de"></textarea></div>
     <div class="rowline"><span class="tag">dedupe on domain</span><span class="tag">profile queued</span><span class="tag">no credits until enrich</span></div>
     <div class="actions">
       <button class="btn" data-act="close-modal">Cancel</button>
-      <button class="btn primary" data-act="do-import">Import 3 domains</button>
+      <button class="btn primary" data-act="do-import">Import domains</button>
     </div>`);
 }
-document.addEventListener("click", (e) => {
-  if (e.target.dataset && e.target.dataset.act === "do-import") { closeModal(); toast("3 domains imported · profiling queued"); }
-});
 
-function openPreviewModal(tplId, step) {
+function openPreviewModal(tplId, stepIndex) {
   const t = S.templates.find(x => x.id === tplId);
-  const st = t.steps[step];
-  const body = st.body.replace(/{{first_name}}/g, "Priya").replace(/{{company}}/g, "Northwind Labs");
+  const st = t && t.steps[stepIndex];
+  if (!t || !st) { toast("No rendered preview available"); return; }
+  const company = S.companies[0] || { name: "your company", prospects: [] };
+  const prospect = company.prospects[0] || { name: "there", email: "" };
+  const body = st.body
+    .replace(/{{first_name}}/g, prospect.name.split(" ")[0])
+    .replace(/{{company}}/g, company.name);
   modal(`
-    <h3>${esc(t.name)} · step ${step + 1}</h3>
-    <div class="sub">Rendered for Priya Raman, Northwind Labs. Merge tags resolved, footer appended.</div>
+    <h3>${esc(t.name)} · step ${stepIndex + 1}</h3>
+    <div class="sub">Rendered for ${esc(prospect.name)}, ${esc(company.name)}. Merge tags resolved, footer appended.</div>
     <div class="mail">
-      <div class="h">To <b>priya@northwindlabs.com</b><br>Subject <b>${esc(st.subject)}</b></div>
+      <div class="h">To <b>${esc(prospect.email || "no address yet")}</b><br>Subject <b>${esc(st.subject)}</b></div>
       <div class="body">${esc(body)}</div>
       <div class="foot">--
-Not interested? Reply "no thanks" and I won't email again.
-WeWork Chromium, JVLR, Mumbai 400072, India</div>
+${esc(S.sending.optout || "")}
+${esc(S.sending.postal_address || "")}</div>
     </div>
     <div class="actions"><button class="btn primary" data-act="close-modal">Close</button></div>`);
 }
@@ -1255,18 +1359,24 @@ function openProjectModal() {
   modal(`
     <h3>Add a project</h3>
     <div class="sub">A project is one site you sell. Its ICP, offers, sequences and mailboxes stay separate.</div>
-    <div class="field"><label>Project name</label><input placeholder="Outworld Concepts" /></div>
-    <div class="field"><label>Site</label><input placeholder="https://example.com" /></div>
-    <div class="field"><label>What you sell, in one line</label><input placeholder="senior AI engineering, fixed scope" /></div>
+    <div class="field"><label>Project name</label><input id="pj-new-name" placeholder="Outworld Concepts" /></div>
+    <div class="field"><label>Site</label><input id="pj-new-domain" placeholder="https://example.com" /></div>
     <div class="actions">
       <button class="btn" data-act="close-modal">Cancel</button>
-      <button class="btn primary" data-act="close-modal">Create and analyse</button>
+      <button class="btn primary" data-act="create-project">Create and analyse</button>
     </div>`);
 }
 
 /* ============================ boot ============================ */
 S.view = "setup";
 render();
+(async () => {
+  try {
+    await refresh();
+  } catch (err) {
+    toast("API unavailable at " + API_ORIGIN + " — start barneyd, then reload");
+  }
+})();
 </script>
 </body>
 </html>

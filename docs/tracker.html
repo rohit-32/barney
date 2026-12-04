@@ -71,8 +71,8 @@
       <div class="pct" id="pct">0%</div>
       <div class="sub" id="tally">0 of 0</div>
     </div>
-    <a class="sub" href="/">Dashboard →</a>
-    <a class="sub" href="/flow.html">Flow diagram →</a>
+    <a class="sub" href="index.html">Dashboard →</a>
+    <a class="sub" href="flow.html">Flow diagram →</a>
   </header>
 
   <div class="bar"><span id="fill" style="width:0"></span></div>
@@ -93,112 +93,112 @@
   <section class="phase">
     <h2>0 · Scaffold <span class="n">runs today</span><span class="state tag" data-state></span></h2>
     <ul>
-      <li data-status="done"><span class="box">✓</span><span class="t">Move <code>docs/mock.html</code> into <code>web/index.html</code><span class="note">UI is the specification; keep every screen and interaction.</span></span></li>
-      <li data-status="done"><span class="box">✓</span><span class="t">Add this tracker at <code>web/tracker.html</code><span class="note">Served at <code>/tracker.html</code>.</span></span></li>
+      <li data-status="done"><span class="box">✓</span><span class="t">Move the mock into <code>docs/index.html</code><span class="note">UI is the specification; keep every screen and interaction.</span></span></li>
+      <li data-status="done"><span class="box">✓</span><span class="t">Add this tracker at <code>docs/tracker.html</code><span class="note">Opened directly; the server serves no HTML.</span></span></li>
       <li data-status="done"><span class="box">✓</span><span class="t">Write <code>PROMPT.md</code><span class="note">Architecture, API contract, eino graph, build order.</span></span></li>
-      <li data-status="done"><span class="box">✓</span><span class="t">go.mod + <code>cmd/barneyd</code> serving embedded HTML</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">AES-GCM secret box + settings seed</span></li>
+      <li data-status="done"><span class="box">✓</span><span class="t">go.mod + <code>cmd/barneyd</code> API-only; HTML static in <code>docs/</code></span></li>
+      <li data-status="done"><span class="box"></span><span class="t">AES-GCM secret box + settings seed</span></li>
     </ul>
   </section>
 
   <section class="phase">
     <h2>1 · Data layer <span class="n">SQLite, embedded schema</span><span class="state tag" data-state></span></h2>
     <ul>
-      <li data-status="todo"><span class="box"></span><span class="t">Schema: projects, settings, secrets, mailboxes, companies, observations, prospects</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Schema: templates, campaigns, outbox, conversations, inbound, suppressions</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Schema: jobs, events, usage_events + indexes and uniques</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Migrate on boot, idempotent; backup before migrate</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Schema: projects, settings, secrets, mailboxes, companies, observations, prospects</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Schema: templates, campaigns, outbox, conversations, inbound, suppressions</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Schema: jobs, events, usage_events + indexes and uniques</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Migrate on boot, idempotent; backup before migrate</span></li>
     </ul>
   </section>
 
   <section class="phase">
     <h2>2 · API shell <span class="n">the mock reads one document</span><span class="state tag" data-state></span></h2>
     <ul>
-      <li data-status="todo"><span class="box"></span><span class="t"><code>GET /api/v1/ui/state</code> returns the mock's exact <code>S</code> shape</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Empty DB renders empty states, zero fabricated demo data</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Pause, backup, integrations, providers, events endpoints</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Echo v5 middleware: recover, request id, body limit, CORS</span></li>
+      <li data-status="done"><span class="box"></span><span class="t"><code>GET /api/v1/ui/state</code> returns the mock's exact <code>S</code> shape</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Empty DB renders empty states, zero fabricated demo data</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Pause, backup, integrations, providers, events endpoints</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Echo v5 middleware: recover, request id, body limit, CORS</span></li>
     </ul>
   </section>
 
   <section class="phase">
     <h2>3 · Setup wizard <span class="n">site → ICP + offers → mailboxes → ready</span><span class="state tag" data-state></span></h2>
     <ul>
-      <li data-status="todo"><span class="box"></span><span class="t">SSRF-safe site fetch: pages, title, description, tech, proof</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">One model call → ICP + 3 offers, deterministic fallback</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t"><code>setup/apply</code> persists ICP and offers; worker reads the same settings</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Mailbox add + test (SMTP+IMAP login, no send)</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">SSRF-safe site fetch: pages, title, description, tech, proof</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">One model call → ICP + 3 offers, deterministic fallback</span></li>
+      <li data-status="done"><span class="box"></span><span class="t"><code>setup/apply</code> persists ICP and offers; worker reads the same settings</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Mailbox add + test (SMTP+IMAP login, no send)</span></li>
     </ul>
   </section>
 
   <section class="phase">
     <h2>4 · eino agent core <span class="n">one graph, one heartbeat</span><span class="state tag" data-state></span></h2>
     <ul>
-      <li data-status="todo"><span class="box"></span><span class="t"><code>compose.Graph</code>: load → decide → branch → END</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Pause, quiet hours, daily caps, budget short-circuit</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Durable job queue: atomic claim, lease, retry, dead</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Nodes tested with fake clients, no live provider</span></li>
+      <li data-status="done"><span class="box"></span><span class="t"><code>compose.Graph</code>: load → decide → branch → END</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Pause, quiet hours, daily caps, budget short-circuit</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Durable job queue: atomic claim, lease, retry, dead</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Nodes tested with fake clients, no live provider</span></li>
     </ul>
   </section>
 
   <section class="phase">
     <h2>5 · Discovery + profile <span class="n">ICP → companies → signals</span><span class="state tag" data-state></span></h2>
     <ul>
-      <li data-status="todo"><span class="box"></span><span class="t">Serper queries from ICP; normalise, dedupe, drop junk</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Exclude agencies, staffing, directories</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Profile: tech stack, hiring, funding, robots, schema gap, ads</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Score from ranked observations; hooks expire at 45/90 days</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Serper queries from ICP; normalise, dedupe, drop junk</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Exclude agencies, staffing, directories</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Profile: tech stack, hiring, funding, robots, schema gap, ads</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Score from ranked observations; hooks expire at 45/90 days</span></li>
     </ul>
   </section>
 
   <section class="phase">
     <h2>6 · Enrich <span class="n">the only people provider</span><span class="state tag" data-state></span></h2>
     <ul>
-      <li data-status="todo"><span class="box"></span><span class="t">Domain search batch + poll + paged results</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Email validation first; reverse lookup for titles</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Credit cap per run; 402 stops and surfaces the reason</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Balance shown in Settings and the sidebar</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Domain search batch + poll + paged results</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Email validation first; reverse lookup for titles</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Credit cap per run; 402 stops and surfaces the reason</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Balance shown in Settings and the sidebar</span></li>
     </ul>
   </section>
 
   <section class="phase">
     <h2>7 · Writer + outbox <span class="n">one signal, one hook, three steps</span><span class="state tag" data-state></span></h2>
     <ul>
-      <li data-status="todo"><span class="box"></span><span class="t">Signal ranking; exactly one hook per email</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">LLM writer with merge tags, no links; template fallback</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Drafts only; approve/reject per email; bulk approve</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Preview renders merge tags and the compliance footer</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Signal ranking; exactly one hook per email</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">LLM writer with merge tags, no links; template fallback</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Drafts only; approve/reject per email; bulk approve</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Preview renders merge tags and the compliance footer</span></li>
     </ul>
   </section>
 
   <section class="phase">
     <h2>8 · Mail <span class="n">SMTP send + IMAP read</span><span class="state tag" data-state></span></h2>
     <ul>
-      <li data-status="todo"><span class="box"></span><span class="t">SMTP (587 STARTTLS / 465 TLS), Gmail app password, M365 OAuth</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Warmup 5 → +3/day → cap; per-domain cap; quiet hours</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">IMAP/Graph poll, dedupe, reply/bounce/opt-out classification</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Reply cancels company steps; one reply draft for approval</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Bounce kill switch at 5%; suppression list enforced</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">SMTP (587 STARTTLS / 465 TLS), Gmail app password, M365 OAuth</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Warmup 5 → +3/day → cap; per-domain cap; quiet hours</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">IMAP/Graph poll, dedupe, reply/bounce/opt-out classification</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Reply cancels company steps; one reply draft for approval</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Bounce kill switch at 5%; suppression list enforced</span></li>
     </ul>
   </section>
 
   <section class="phase">
     <h2>9 · UI wiring <span class="n">every data-act hits the API</span><span class="state tag" data-state></span></h2>
     <ul>
-      <li data-status="todo"><span class="box"></span><span class="t">Replace <code>S</code> with <code>GET /ui/state</code>; re-fetch after mutations</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Setup, leads, sequences, outbox, inbox, signals, settings</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Project switcher and add-project modal</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Tracker link visible in the dashboard</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Replace <code>S</code> with <code>GET /ui/state</code>; re-fetch after mutations</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Setup, leads, sequences, outbox, inbox, signals, settings</span></li>
+      <li data-status="doing"><span class="box"></span><span class="t">Project switcher and add-project modal<span class="note">Add-project creates and activates a project; switching between existing projects is a v1 non-goal (active row only).</span></span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Tracker link visible in the dashboard</span></li>
     </ul>
   </section>
 
   <section class="phase">
     <h2>10 · Hardening <span class="n">ship it</span><span class="state tag" data-state></span></h2>
     <ul>
-      <li data-status="todo"><span class="box"></span><span class="t">Tests: ranking, warmup, approval gate, suppression, enrich, mail</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Export CSV + on-demand backup + pre-migration snapshot</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">One static binary, Docker image, no Node</span></li>
-      <li data-status="todo"><span class="box"></span><span class="t">Browser smoke: setup → draft → approve → reply</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Tests: ranking, warmup, approval gate, suppression, enrich, mail</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Export CSV + on-demand backup + pre-migration snapshot</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">One static binary, Docker image, no Node</span></li>
+      <li data-status="done"><span class="box"></span><span class="t">Browser smoke: setup → draft → approve → reply</span></li>
     </ul>
   </section>
 
@@ -206,7 +206,7 @@
     <h2>11 · Delivery <span class="n">prompt · flow · tracker</span><span class="state tag" data-state></span></h2>
     <ul>
       <li data-status="done"><span class="box">✓</span><span class="t">Detailed <code>PROMPT.md</code> with commit cadence and per-phase definition of done</span></li>
-      <li data-status="done"><span class="box">✓</span><span class="t">Zoomable flow diagram at <code>/flow.html</code></span></li>
+      <li data-status="done"><span class="box">✓</span><span class="t">Zoomable flow diagram at <code>docs/flow.html</code></span></li>
       <li data-status="done"><span class="box">✓</span><span class="t"><code>make commit</code> / <code>make checkpoint</code> helpers</span></li>
       <li data-status="done"><span class="box">✓</span><span class="t">Tracker links the flow, dashboard and commit rules</span></li>
     </ul>
