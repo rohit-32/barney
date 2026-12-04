@@ -11,10 +11,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oc-products/barney/internal/auth"
 	"github.com/oc-products/barney/internal/store"
 )
 
-func testServer(t *testing.T) (*Server, http.Handler) {
+func testServer(t *testing.T) (*Server, http.Handler, string) {
 	t.Helper()
 	key := make([]byte, 32)
 	for i := range key {
@@ -26,12 +27,30 @@ func testServer(t *testing.T) (*Server, http.Handler) {
 	}
 	t.Cleanup(func() { st.Close() })
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	e, srv := New(log, st, nil, nil, nil, nil, nil, nil)
-	return srv, e
+	mgr := auth.New("admin", "secret-pass", strings.Repeat("k", 32), st)
+	signed, err := mgr.Login(context.Background(), "admin", "secret-pass", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, srv := New(log, st, nil, nil, nil, nil, nil, mgr, nil)
+	return srv, e, signed.AccessToken
+}
+
+func doRequest(h http.Handler, token, method, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" {
+		req.Header.Set("content-type", "application/json")
+	}
+	if token != "" {
+		req.Header.Set("authorization", "Bearer "+token)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
 }
 
 func TestEmptyStateIsZeroed(t *testing.T) {
-	srv, _ := testServer(t)
+	srv, _, _ := testServer(t)
 	st, err := srv.buildState(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -48,13 +67,9 @@ func TestEmptyStateIsZeroed(t *testing.T) {
 }
 
 func TestDiscoverEnqueuesExactlyOnce(t *testing.T) {
-	_, h := testServer(t)
+	_, h, token := testServer(t)
 	post := func() *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/discover", strings.NewReader("{}"))
-		req.Header.Set("content-type", "application/json")
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		return rec
+		return doRequest(h, token, http.MethodPost, "/api/v1/discover", "{}")
 	}
 	if rec := post(); rec.Code != http.StatusAccepted {
 		t.Fatalf("first discover: %d %s", rec.Code, rec.Body.String())
@@ -65,18 +80,14 @@ func TestDiscoverEnqueuesExactlyOnce(t *testing.T) {
 }
 
 func TestHealthAndStateHTTP(t *testing.T) {
-	_, h := testServer(t)
-	for _, path := range []string{"/healthz", "/api/v1/ui/state"} {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("%s: %d", path, rec.Code)
-		}
+	_, h, token := testServer(t)
+	if rec := doRequest(h, "", http.MethodGet, "/healthz", ""); rec.Code != http.StatusOK {
+		t.Fatalf("healthz: %d", rec.Code)
 	}
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/ui/state", nil)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
+	if rec := doRequest(h, "", http.MethodGet, "/api/v1/ui/state", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("state without a token must be 401, got %d", rec.Code)
+	}
+	rec := doRequest(h, token, http.MethodGet, "/api/v1/ui/state", "")
 	var state uiState
 	if err := json.Unmarshal(rec.Body.Bytes(), &state); err != nil {
 		t.Fatal(err)
@@ -87,18 +98,77 @@ func TestHealthAndStateHTTP(t *testing.T) {
 }
 
 func TestChatDisabledWithoutModel(t *testing.T) {
-	_, h := testServer(t)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/chat", strings.NewReader(`{"message":"hi"}`))
-	req.Header.Set("content-type", "application/json")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
+	_, h, token := testServer(t)
+	rec := doRequest(h, token, http.MethodPost, "/api/v1/chat", `{"message":"hi"}`)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("chat without a model should be 503, got %d", rec.Code)
 	}
-	thread := httptest.NewRequest(http.MethodGet, "/api/v1/chat/thread", nil)
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, thread)
-	if rec.Code != http.StatusOK {
+	if rec := doRequest(h, token, http.MethodGet, "/api/v1/chat/thread", ""); rec.Code != http.StatusOK {
 		t.Fatalf("thread should read empty, got %d", rec.Code)
+	}
+}
+
+func TestLoginRefreshRotationAndLogout(t *testing.T) {
+	_, h, _ := testServer(t)
+
+	if rec := doRequest(h, "", http.MethodPost, "/api/v1/auth/login", `{"username":"admin","password":"wrong"}`); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong password must be 401, got %d", rec.Code)
+	}
+
+	rec := doRequest(h, "", http.MethodPost, "/api/v1/auth/login", `{"username":"admin","password":"secret-pass"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login: %d %s", rec.Code, rec.Body.String())
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) == 0 || cookies[0].Name != refreshCookie || !cookies[0].HttpOnly {
+		t.Fatalf("refresh cookie missing or not HttpOnly: %+v", cookies)
+	}
+	refresh := cookies[0].Value
+
+	// The access token works on protected routes.
+	var signed auth.SignedIn
+	if err := json.Unmarshal(rec.Body.Bytes(), &signed); err != nil {
+		t.Fatal(err)
+	}
+	if r := doRequest(h, signed.AccessToken, http.MethodGet, "/api/v1/auth/me", ""); r.Code != http.StatusOK {
+		t.Fatalf("me: %d", r.Code)
+	}
+
+	// Refresh rotates the cookie.
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", nil)
+	req.AddCookie(&http.Cookie{Name: refreshCookie, Value: refresh})
+	rot := httptest.NewRecorder()
+	h.ServeHTTP(rot, req)
+	if rot.Code != http.StatusOK {
+		t.Fatalf("refresh: %d %s", rot.Code, rot.Body.String())
+	}
+	newCookies := rot.Result().Cookies()
+	if len(newCookies) == 0 || newCookies[0].Value == refresh {
+		t.Fatal("refresh token was not rotated")
+	}
+
+	// Reusing the old refresh token fails.
+	reuse := httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", nil)
+	reuse.AddCookie(&http.Cookie{Name: refreshCookie, Value: refresh})
+	reuseRec := httptest.NewRecorder()
+	h.ServeHTTP(reuseRec, reuse)
+	if reuseRec.Code != http.StatusUnauthorized {
+		t.Fatalf("reused refresh token must be 401, got %d", reuseRec.Code)
+	}
+
+	// Logout revokes the current token.
+	out := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	out.AddCookie(&http.Cookie{Name: refreshCookie, Value: newCookies[0].Value})
+	outRec := httptest.NewRecorder()
+	h.ServeHTTP(outRec, out)
+	if outRec.Code != http.StatusOK {
+		t.Fatalf("logout: %d", outRec.Code)
+	}
+	after := httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", nil)
+	after.AddCookie(&http.Cookie{Name: refreshCookie, Value: newCookies[0].Value})
+	afterRec := httptest.NewRecorder()
+	h.ServeHTTP(afterRec, after)
+	if afterRec.Code != http.StatusUnauthorized {
+		t.Fatalf("logged-out token must be rejected, got %d", afterRec.Code)
 	}
 }

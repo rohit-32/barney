@@ -14,3 +14,12 @@ CREATE TABLE IF NOT EXISTS secrets (
   ciphertext  BLOB NOT NULL,
   updated_at  TEXT NOT NULL
 );
+
+-- Refresh tokens are opaque, hashed at rest, rotated on every use.
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+  token_hash  TEXT PRIMARY KEY,
+  subject     TEXT NOT NULL DEFAULT 'admin',
+  expires_at  TEXT NOT NULL,
+  revoked_at  TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL
+);

@@ -4,6 +4,7 @@ import { api } from "./api";
 import { AppCtx } from "./ctx";
 import { Inbox, Leads, Outbox, Sequences, Settings, Setup, Signals, Today } from "./views";
 import { ModalRoot } from "./modals";
+import Login from "./Login.jsx";
 import Chat from "./Chat.jsx";
 
 const NAV = [
@@ -36,7 +37,30 @@ export default function App() {
   const [view, setView] = useState("setup");
   const [modal, setModal] = useState(null);
   const [toasts, setToasts] = useState([]);
+  const [auth, setAuth] = useState("checking");
   const toastID = useRef(0);
+
+  useEffect(() => {
+    let alive = true;
+    api.refresh()
+      .then(() => { if (alive) setAuth("in"); })
+      .catch(() => { if (alive) setAuth("out"); });
+    const unauthorised = () => setAuth("out");
+    window.addEventListener("barney:unauthorized", unauthorised);
+    return () => {
+      alive = false;
+      window.removeEventListener("barney:unauthorized", unauthorised);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (auth === "out" && window.location.pathname !== "/login") {
+      window.history.replaceState({}, "", "/login");
+    }
+    if (auth === "in" && window.location.pathname === "/login") {
+      window.history.replaceState({}, "", "/");
+    }
+  }, [auth]);
 
   const pushToast = (message) => {
     if (!message) return;
@@ -45,7 +69,7 @@ export default function App() {
     setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), 3000);
   };
 
-  const stateQuery = useQuery({ queryKey: ["state"], queryFn: api.getState });
+  const stateQuery = useQuery({ queryKey: ["state"], queryFn: api.getState, enabled: auth === "in" });
   const S = stateQuery.data;
   const initialised = useRef(false);
 
@@ -79,6 +103,18 @@ export default function App() {
     [S, action.isPending, view]
   );
 
+  const signOut = async () => {
+    await api.logout();
+    queryClient.clear();
+    setAuth("out");
+  };
+
+  if (auth === "checking") {
+    return <div className="empty" style={{ paddingTop: "30vh" }}>Loading Barney…</div>;
+  }
+  if (auth === "out") {
+    return <Login onSuccess={() => setAuth("in")} />;
+  }
   if (!S && stateQuery.isLoading) {
     return <div className="empty" style={{ paddingTop: "30vh" }}>Loading Barney…</div>;
   }
@@ -149,6 +185,9 @@ export default function App() {
             ))}
             <div className="row" style={{ marginTop: ".35rem" }}><span>Enrich credits</span><b>{credits}</b></div>
             <div className="row"><span>Today's sends</span><b>{S.sentToday} / {S.sentCap}</b></div>
+            <div className="row" style={{ marginTop: ".4rem" }}>
+              <button className="btn ghost sm" style={{ padding: 0 }} onClick={signOut}>Log out</button>
+            </div>
           </div>
         </aside>
 

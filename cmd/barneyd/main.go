@@ -19,6 +19,7 @@ import (
 	"github.com/oc-products/barney/internal/agent"
 	"github.com/oc-products/barney/internal/api"
 	"github.com/oc-products/barney/internal/assistant"
+	"github.com/oc-products/barney/internal/auth"
 	"github.com/oc-products/barney/internal/browser"
 	"github.com/oc-products/barney/internal/config"
 	"github.com/oc-products/barney/internal/dataforseo"
@@ -207,7 +208,8 @@ func main() {
 	}
 
 	chat := assistant.New(st, svc, model, renderer, serperResults(st, ctx), ranks, log)
-	srv, handler := api.New(log, st, svc, ag, mailSvc, model, enrichClient, trigger)
+	authMgr := auth.New(cfg.AdminUser, cfg.AdminPass, cfg.JWTSecret, st)
+	srv, handler := api.New(log, st, svc, ag, mailSvc, model, enrichClient, authMgr, trigger)
 	handler.BrowserName = renderer.Name()
 	if model != nil {
 		handler.ModelName = model.Name()

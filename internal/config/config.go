@@ -14,9 +14,12 @@ import (
 // Bootstrap is process configuration. Everything else lives in the database
 // and is editable from the dashboard.
 type Bootstrap struct {
-	DBPath   string
-	BindAddr string
-	Mode     string
+	DBPath    string
+	BindAddr  string
+	Mode      string
+	AdminUser string
+	AdminPass string
+	JWTSecret string
 }
 
 func envOr(key, fallback string) string {
@@ -24,6 +27,16 @@ func envOr(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// firstEnv returns the first non-empty value, preserving password whitespace.
+func firstEnv(keys ...string) string {
+	for _, key := range keys {
+		if value := os.Getenv(key); value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 // Load reads and validates process configuration. A .env file next to the
@@ -38,11 +51,34 @@ func Load() (Bootstrap, error) {
 		// BIND_ADDR wins when set, so an existing deployment keeps working.
 		BindAddr: envOr("BIND_ADDR", net.JoinHostPort(host, port)),
 		Mode:     envOr("MODE", "all"),
+		// BARNEY_* names avoid collisions with unrelated ADMIN_* variables that
+		// hosting shells often export. The short names stay as a fallback.
+		AdminUser: firstEnv("BARNEY_ADMIN_USERNAME", "ADMIN_USERNAME"),
+		AdminPass: firstEnv("BARNEY_ADMIN_PASSWORD", "ADMIN_PASSWORD"),
+		JWTSecret: firstEnv("BARNEY_JWT_SECRET", "JWT_SECRET"),
 	}
 	switch cfg.Mode {
 	case "all", "api", "worker":
 	default:
 		return cfg, fmt.Errorf("MODE must be all, api or worker (got %q)", cfg.Mode)
+	}
+	// Auth is mandatory: without these there is no way to protect the admin
+	// API, so refuse to boot instead of falling open.
+	var missing []string
+	if strings.TrimSpace(cfg.AdminUser) == "" {
+		missing = append(missing, "BARNEY_ADMIN_USERNAME")
+	}
+	if cfg.AdminPass == "" {
+		missing = append(missing, "BARNEY_ADMIN_PASSWORD")
+	}
+	if cfg.JWTSecret == "" {
+		missing = append(missing, "BARNEY_JWT_SECRET")
+	}
+	if len(missing) > 0 {
+		return cfg, fmt.Errorf("missing required environment: %s", strings.Join(missing, ", "))
+	}
+	if len(cfg.JWTSecret) < 32 {
+		return cfg, fmt.Errorf("JWT_SECRET must be at least 32 bytes (got %d)", len(cfg.JWTSecret))
 	}
 	if err := os.MkdirAll(filepath.Dir(cfg.DBPath), 0o700); err != nil {
 		return cfg, fmt.Errorf("data dir: %w", err)

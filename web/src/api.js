@@ -1,15 +1,72 @@
 const BASE = "/api/v1";
 
-async function request(method, path, body) {
+let accessToken = null;
+let refreshing = null;
+
+export function setAccessToken(token) {
+  accessToken = token || null;
+}
+
+async function raw(method, path, body, token) {
   const res = await fetch(BASE + path, {
     method,
-    headers: body ? { "content-type": "application/json" } : {},
+    credentials: "same-origin",
+    headers: {
+      ...(body ? { "content-type": "application/json" } : {}),
+      ...(token ? { authorization: `Bearer ${token}` } : {})
+    },
     body: body ? JSON.stringify(body) : undefined
   });
   let data = null;
   try { data = await res.json(); } catch {}
-  if (!res.ok) throw new Error((data && data.error) || `${res.status} ${res.statusText}`);
+  return { res, data };
+}
+
+function failure(res, data) {
+  const err = new Error((data && data.error) || `${res.status} ${res.statusText}`);
+  err.status = res.status;
+  return err;
+}
+
+async function request(method, path, body) {
+  const { res, data } = await raw(method, path, body, accessToken);
+  if (res.ok) return data;
+  if (res.status !== 401) throw failure(res, data);
+
+  // One silent refresh, then retry once. A failed refresh ends the session.
+  try {
+    await refresh();
+  } catch {
+    window.dispatchEvent(new Event("barney:unauthorized"));
+    throw failure(res, data);
+  }
+  const retry = await raw(method, path, body, accessToken);
+  if (retry.res.ok) return retry.data;
+  if (retry.res.status === 401) window.dispatchEvent(new Event("barney:unauthorized"));
+  throw failure(retry.res, retry.data);
+}
+
+export async function login(username, password) {
+  const { res, data } = await raw("POST", "/auth/login", { username, password }, null);
+  if (!res.ok) throw failure(res, data);
+  accessToken = data.access_token;
   return data;
+}
+
+export async function refresh() {
+  if (refreshing) return refreshing;
+  refreshing = (async () => {
+    const { res, data } = await raw("POST", "/auth/refresh", null, null);
+    if (!res.ok) throw failure(res, data);
+    accessToken = data.access_token;
+    return data;
+  })().finally(() => { refreshing = null; });
+  return refreshing;
+}
+
+export async function logout() {
+  try { await raw("POST", "/auth/logout", null, accessToken); } catch {}
+  accessToken = null;
 }
 
 export const api = {
@@ -39,9 +96,11 @@ export const api = {
   pause: (paused, reason = "operator") => request("PUT", "/pause", { paused, reason }),
   backup: () => request("POST", "/backup", {}),
   createProject: (name, domain) => request("POST", "/projects", { name, domain }),
+  switchProject: (id) => request("POST", `/projects/${id}/activate`, {}),
   exportURL: () => BASE + "/export",
   chatThread: () => request("GET", "/chat/thread"),
   chatClear: () => request("DELETE", "/chat/thread"),
   chat: (message, view) => request("POST", "/chat", { message, view }),
-  chatUndo: (id) => request("POST", `/chat/undo/${id}`, {})
+  chatUndo: (id) => request("POST", `/chat/undo/${id}`, {}),
+  login, refresh, logout
 };

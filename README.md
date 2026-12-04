@@ -26,6 +26,12 @@ make checkpoint MSG="feat(agent): wire discovery node"   # runs tests first
 
 ## Run
 
+Authentication is mandatory. Set `BARNEY_ADMIN_USERNAME`,
+`BARNEY_ADMIN_PASSWORD` and `BARNEY_JWT_SECRET` (at least 32 bytes) in `.env`; the binary refuses to start
+without them. The dashboard redirects to `/login`, and every `/api/v1` route
+except login/refresh is protected by a 15-minute JWT with a rotating refresh
+cookie.
+
 The port defaults to **8181**; `.env` is read at boot. For a server behind a
 reverse proxy, set `BIND_HOST=0.0.0.0` (and optionally `PORT`). There is no
 built-in authentication in v1, so terminate auth at the proxy.

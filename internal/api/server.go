@@ -18,6 +18,7 @@ import (
 
 	"github.com/oc-products/barney/internal/agent"
 	"github.com/oc-products/barney/internal/assistant"
+	"github.com/oc-products/barney/internal/auth"
 	"github.com/oc-products/barney/internal/domain"
 	"github.com/oc-products/barney/internal/enrich"
 	"github.com/oc-products/barney/internal/llm"
@@ -43,6 +44,8 @@ type Server struct {
 
 	// Assistant is the chat runtime; nil when no tool-capable model is set.
 	Assistant *assistant.Agent
+	// Auth verifies credentials and tokens. It is mandatory for the API.
+	Auth *auth.Manager
 
 	// BrowserName and ModelName are reported in /ui/state. They come from the
 	// actual clients, so the UI never has to guess from key presence.
@@ -52,7 +55,7 @@ type Server struct {
 
 // New builds the HTTP surface: the embedded React dashboard and tracker on /,
 // and the JSON API under /api/v1.
-func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agent, mailSvc *mail.Service, model llm.Client, enrichClient *enrich.Client, trigger func()) (*echo.Echo, *Server) {
+func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agent, mailSvc *mail.Service, model llm.Client, enrichClient *enrich.Client, authMgr *auth.Manager, trigger func()) (*echo.Echo, *Server) {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -62,7 +65,7 @@ func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agen
 	svc.Trigger = trigger
 	s := &Server{
 		Log: log, Store: st, Agent: ag, Svc: svc, LLM: model, Mail: mailSvc, Enrich: enrichClient,
-		HTTP: agent.SafeClient(), Trigger: trigger,
+		Auth: authMgr, HTTP: agent.SafeClient(), Trigger: trigger,
 		Now: func() time.Time { return time.Now().UTC() },
 	}
 	e := echo.New()
@@ -82,13 +85,15 @@ func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agen
 	if indexErr != nil {
 		log.Error("dashboard build missing — run make ui", "error", indexErr)
 	}
-	e.GET("/", func(c *echo.Context) error {
+	serveIndex := func(c *echo.Context) error {
 		if indexErr != nil {
 			return c.String(http.StatusInternalServerError, "dashboard build missing: run make ui")
 		}
 		c.Response().Header().Set("Cache-Control", "no-cache")
 		return c.Blob(http.StatusOK, "text/html; charset=utf-8", indexHTML)
-	})
+	}
+	e.GET("/", serveIndex)
+	e.GET("/login", serveIndex)
 	e.GET("/assets/*", func(c *echo.Context) error {
 		name := "dist/" + strings.TrimPrefix(c.Request().URL.Path, "/")
 		body, err := web.Dist.ReadFile(name)
@@ -103,6 +108,14 @@ func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agen
 		return c.Blob(http.StatusOK, contentType, body)
 	})
 	g := e.Group("/api/v1")
+	g.POST("/auth/login", s.handleLogin)
+	g.POST("/auth/refresh", s.handleRefresh)
+	g.POST("/auth/logout", s.handleLogout)
+
+	// Everything below requires a valid access token. There is deliberately no
+	// route that runs the worker directly; /discover only enqueues a job.
+	g = g.Group("", s.requireAuth)
+	g.GET("/auth/me", s.handleMe)
 	g.GET("/ui/state", s.handleState)
 	g.POST("/setup/analyse", s.handleAnalyse)
 	g.POST("/setup/apply", s.handleApply)
