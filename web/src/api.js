@@ -39,5 +39,9 @@ export const api = {
   pause: (paused, reason = "operator") => request("PUT", "/pause", { paused, reason }),
   backup: () => request("POST", "/backup", {}),
   createProject: (name, domain) => request("POST", "/projects", { name, domain }),
-  exportURL: () => BASE + "/export"
+  exportURL: () => BASE + "/export",
+  chatThread: () => request("GET", "/chat/thread"),
+  chatClear: () => request("DELETE", "/chat/thread"),
+  chat: (message, view) => request("POST", "/chat", { message, view }),
+  chatUndo: (id) => request("POST", `/chat/undo/${id}`, {})
 };

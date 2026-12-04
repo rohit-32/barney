@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -40,6 +41,15 @@ func env(key string) string { return strings.TrimSpace(os.Getenv(key)) }
 // uses its deterministic fallback.
 func modelClient(ctx context.Context, st *store.Store) llm.Client {
 	get := func(name string) string { return st.EnvOrSecret(ctx, name) }
+	// Dev-only: BARNEY_MOCK_MODEL=1 gives the assistant a scripted model so the
+	// tool loop can be exercised without a paid key. It never reaches a
+	// provider and says so in the reply.
+	if env("BARNEY_MOCK_MODEL") == "1" {
+		return &llm.Mock{Turns: []llm.Turn{
+			{Calls: []llm.ToolCall{{ID: "1", Name: "get_state", Input: json.RawMessage(`{}`)}}},
+			{Text: "Mock model: tools are wired. Add a real Anthropic or OpenAI key in Settings for actual answers."},
+		}}
+	}
 	provider := strings.ToLower(env("LLM_PROVIDER"))
 	key := env("LLM_API_KEY")
 	if key == "" {

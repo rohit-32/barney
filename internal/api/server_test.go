@@ -85,3 +85,20 @@ func TestHealthAndStateHTTP(t *testing.T) {
 		t.Fatalf("unexpected state: %+v", state)
 	}
 }
+
+func TestChatDisabledWithoutModel(t *testing.T) {
+	_, h := testServer(t)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/chat", strings.NewReader(`{"message":"hi"}`))
+	req.Header.Set("content-type", "application/json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("chat without a model should be 503, got %d", rec.Code)
+	}
+	thread := httptest.NewRequest(http.MethodGet, "/api/v1/chat/thread", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, thread)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("thread should read empty, got %d", rec.Code)
+	}
+}

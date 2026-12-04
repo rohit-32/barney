@@ -437,6 +437,8 @@ func (s *Server) capabilities(ctx context.Context) uiCapabilities {
 			has("DATAFORSEO_PASSWORD", "DATAFORSEO_PASSWORD"),
 	}
 	switch {
+	case s.env("BARNEY_MOCK_MODEL") == "1":
+		caps.LLM = "mock"
 	case has("ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"):
 		caps.LLM = "anthropic"
 	case has("OPENAI_API_KEY", "OPENAI_API_KEY"):

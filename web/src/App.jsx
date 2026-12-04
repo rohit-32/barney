@@ -4,6 +4,7 @@ import { api } from "./api";
 import { AppCtx } from "./ctx";
 import { Inbox, Leads, Outbox, Sequences, Settings, Setup, Signals, Today } from "./views";
 import { ModalRoot } from "./modals";
+import Chat from "./Chat.jsx";
 
 const NAV = [
   ["today", "Today", "◷"],
@@ -94,7 +95,7 @@ export default function App() {
 
   return (
     <AppCtx.Provider value={ctx}>
-      <div className="app">
+      <div className="app has-chat">
         <aside className="side">
           <div className="brand">
             <div className="logo">B</div>
@@ -150,6 +151,8 @@ export default function App() {
           </div>
         </div>
       </div>
+
+      <Chat />
 
       <ModalRoot modal={modal} close={closeModal} />
 

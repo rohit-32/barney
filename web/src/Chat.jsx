@@ -1,0 +1,134 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "./api";
+import { useApp } from "./ctx";
+
+const OPENERS = {
+  setup: ["Review my ICP", "Suggest three offers", "Change the target industries"],
+  leads: ["Why does the top company score highest?", "Find more companies like these", "Browse their site"],
+  sequences: ["Draft a three-step sequence", "Tighten the follow-ups", "Pause this sequence"],
+  outbox: ["Which drafts are weakest?", "Reject the risky ones"],
+  inbox: ["What should I reply?", "Snooze this thread 90 days"],
+  signals: ["Which signals should I confirm?", "Turn on SERP rank"],
+  settings: ["Add a mailbox", "Lower the daily cap", "Set the postal address"],
+  today: ["What should I do next?", "Change my ICP", "Create a sequence"]
+};
+
+export default function Chat() {
+  const { S, view, setView, openModal, toast } = useApp();
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(() => window.innerWidth > 1180);
+  const [draft, setDraft] = useState("");
+  const scroller = useRef(null);
+
+  const thread = useQuery({ queryKey: ["chat"], queryFn: api.chatThread, enabled: !!S.capabilities?.chat });
+
+  const send = useMutation({
+    mutationFn: (message) => api.chat(message, view),
+    onSuccess: (reply) => {
+      queryClient.invalidateQueries({ queryKey: ["chat"] });
+      queryClient.invalidateQueries({ queryKey: ["state"] });
+      reply.tool_runs?.forEach((run) => {
+        if (run.name === "open_mailbox_form") openModal({ type: "mailbox" });
+      });
+      if (reply.tool_runs?.some((r) => /ICP|offers|sequence|rules/.test(r.summary))) setView(view);
+    },
+    onError: (err) => toast(err.message)
+  });
+
+  const undo = useMutation({
+    mutationFn: (id) => api.chatUndo(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["chat"] });
+      queryClient.invalidateQueries({ queryKey: ["state"] });
+      toast("Change reverted");
+    },
+    onError: (err) => toast(err.message)
+  });
+
+  const messages = thread.data?.messages || [];
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
+  }, [messages.length, send.isPending]);
+
+  const chips = useMemo(() => OPENERS[view] || OPENERS.today, [view]);
+  const enabled = !!S.capabilities?.chat;
+
+  const submit = (text) => {
+    const message = (text ?? draft).trim();
+    if (!message || send.isPending) return;
+    setDraft("");
+    send.mutate(message);
+  };
+
+  if (!open) {
+    return (
+      <button className="chat-tab" onClick={() => setOpen(true)} title="Open the assistant">
+        <span className="ico">✦</span>Assistant
+      </button>
+    );
+  }
+
+  return (
+    <aside className="chat">
+      <header>
+        <b>Assistant</b>
+        <span className="tiny muted">{S.capabilities?.browser === "http" ? "no browser" : S.capabilities?.browser}</span>
+        <span style={{ flex: 1 }} />
+        <button className="btn ghost sm" onClick={() => thread.data && api.chatClear().then(() => queryClient.invalidateQueries({ queryKey: ["chat"] }))} title="Start over">Clear</button>
+        <button className="btn ghost sm" onClick={() => setOpen(false)} title="Collapse">→</button>
+      </header>
+
+      {!enabled ? (
+        <div className="chat-empty">
+          <p>The assistant needs a tool-capable model key.</p>
+          <p className="tiny muted">Add an Anthropic or OpenAI key in Settings, then restart barneyd.</p>
+          <button className="btn sm" onClick={() => setView("settings")}>Open Settings</button>
+        </div>
+      ) : (
+        <>
+          <div className="chat-log" ref={scroller}>
+            {messages.length === 0 ? (
+              <div className="chat-empty">
+                <p>Ask me to change the ICP, research a site, or write a sequence.</p>
+                <div className="chips">
+                  {chips.map((c) => <button className="chip" key={c} onClick={() => submit(c)}>{c}</button>)}
+                </div>
+              </div>
+            ) : messages.map((m) => (
+              <div className={`chat-msg ${m.role}`} key={m.id}>
+                <div className="who">{m.role === "user" ? "You" : "Barney"}</div>
+                <div className="body">{m.content}</div>
+                {m.tool_calls?.length ? (
+                  <div className="chips">
+                    {m.tool_calls.map((c, i) => <span className="tag" key={i}>{c.name} · {c.summary}</span>)}
+                  </div>
+                ) : null}
+              </div>
+            ))}
+            {send.isPending ? <div className="chat-msg assistant"><div className="who">Barney</div><div className="body muted">Thinking…</div></div> : null}
+            {send.data?.undo?.length ? (
+              <div className="chips" style={{ padding: "0 .9rem .4rem" }}>
+                {send.data.undo.map((u) => (
+                  <button className="chip" key={u.id} onClick={() => undo.mutate(u.id)}>Undo {u.target}</button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="chat-input">
+            <textarea
+              value={draft}
+              placeholder="Ask Barney…"
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
+              }}
+            />
+            <button className="btn primary sm" onClick={() => submit()} disabled={send.isPending || !draft.trim()}>Send</button>
+          </div>
+        </>
+      )}
+    </aside>
+  );
+}
