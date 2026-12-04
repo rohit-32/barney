@@ -185,6 +185,9 @@ func main() {
 	chat := assistant.New(st, svc, model, renderer, serperResults(st, ctx), ranks, log)
 	srv, handler := api.New(log, st, svc, ag, mailSvc, model, enrichClient, trigger)
 	handler.BrowserName = renderer.Name()
+	if model != nil {
+		handler.ModelName = model.Name()
+	}
 	handler.Assistant = chat
 	log.Info("api listening", "addr", cfg.BindAddr)
 	if err := (echo.StartConfig{Address: cfg.BindAddr, HideBanner: true}).Start(ctx, srv); err != nil {

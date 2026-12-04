@@ -436,17 +436,10 @@ func (s *Server) capabilities(ctx context.Context) uiCapabilities {
 		DataForSEO: has("DATAFORSEO_LOGIN", "DATAFORSEO_LOGIN") &&
 			has("DATAFORSEO_PASSWORD", "DATAFORSEO_PASSWORD"),
 	}
-	switch {
-	case s.env("BARNEY_MOCK_MODEL") == "1":
-		caps.LLM = "mock"
-	case has("ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"):
-		caps.LLM = "anthropic"
-	case has("OPENAI_API_KEY", "OPENAI_API_KEY"):
-		caps.LLM = "openai"
-	case has("COMMANDCODE_API_KEY", "COMMANDCODE_API_KEY"):
-		caps.LLM = "commandcode"
-	}
-	caps.ChatEnabled = caps.LLM != ""
+	// Report what actually booted, not what keys happen to exist: LLM_PROVIDER
+	// may deliberately point at CommandCode while Anthropic is also configured.
+	caps.LLM = s.ModelName
+	caps.ChatEnabled = s.Assistant != nil && s.Assistant.Enabled()
 	return caps
 }
 

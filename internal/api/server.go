@@ -44,9 +44,10 @@ type Server struct {
 	// Assistant is the chat runtime; nil when no tool-capable model is set.
 	Assistant *assistant.Agent
 
-	// BrowserName is reported in /ui/state so the UI can show whether pages are
-	// rendered by Chrome or plain HTTP.
+	// BrowserName and ModelName are reported in /ui/state. They come from the
+	// actual clients, so the UI never has to guess from key presence.
 	BrowserName string
+	ModelName   string
 }
 
 // New builds the HTTP surface: the embedded React dashboard and tracker on /,

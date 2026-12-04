@@ -44,7 +44,7 @@ func New(provider, apiKey, model, baseURL string, httpClient *http.Client) Clien
 		if baseURL == "" {
 			baseURL = "https://api.openai.com/v1"
 		}
-		return &openai{key: key, model: model, base: strings.TrimRight(baseURL, "/"), http: httpClient}
+		return &openai{provider: "openai", key: key, model: model, base: strings.TrimRight(baseURL, "/"), http: httpClient}
 	case "commandcode":
 		if model == "" {
 			model = "command-code"
@@ -52,7 +52,7 @@ func New(provider, apiKey, model, baseURL string, httpClient *http.Client) Clien
 		if baseURL == "" {
 			baseURL = "https://api.commandcode.ai/v1"
 		}
-		return &openai{key: key, model: model, base: strings.TrimRight(baseURL, "/"), http: httpClient}
+		return &openai{provider: "commandcode", key: key, model: model, base: strings.TrimRight(baseURL, "/"), http: httpClient}
 	default:
 		return nil
 	}
@@ -108,13 +108,14 @@ func (a *anthropic) Complete(ctx context.Context, system, user string) (string, 
 }
 
 type openai struct {
-	key   string
-	model string
-	base  string
-	http  *http.Client
+	provider string
+	key      string
+	model    string
+	base     string
+	http     *http.Client
 }
 
-func (o *openai) Name() string { return "openai:" + o.model }
+func (o *openai) Name() string { return o.provider + ":" + o.model }
 
 func (o *openai) Complete(ctx context.Context, system, user string) (string, error) {
 	body := map[string]any{
