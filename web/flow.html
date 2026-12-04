@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Barney 2 — Flow</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg:#f5f5f2; --surface:#fff; --text:#1c1c1a; --muted:#6d6d67;
+    --border:#dcdcd5; --accent:#1f5eff; --accent-soft:rgba(31,94,255,.09);
+    --done:#1f7a4d; --warn:#a86b00; --danger:#b3261e;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141416; --surface:#1d1d21; --text:#ececea; --muted:#9b9b95;
+      --border:#323238; --accent:#6c94ff; --accent-soft:rgba(108,148,255,.14);
+      --done:#5bd39a; --warn:#f0b74e; --danger:#ff6b60; }
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);display:flex;flex-direction:column;height:100vh;
+    font-size:14px;line-height:1.4}
+  header{display:flex;align-items:center;gap:.8rem;padding:.7rem 1.1rem;border-bottom:1px solid var(--border);
+    background:var(--surface);flex-wrap:wrap}
+  header .logo{width:28px;height:28px;border-radius:7px;background:var(--accent);color:#fff;
+    display:grid;place-items:center;font-weight:700;font-size:.75rem}
+  header h1{margin:0;font-size:.95rem;letter-spacing:-.01em}
+  header .sub{color:var(--muted);font-size:.74rem}
+  header .grow{flex:1}
+  header a{color:var(--accent);text-decoration:none;font-size:.8rem}
+  .tools{display:flex;align-items:center;gap:.35rem}
+  button{border:1px solid var(--border);background:var(--surface);color:var(--text);
+    border-radius:7px;padding:.3rem .6rem;font:inherit;font-size:.78rem;cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  .hint{color:var(--muted);font-size:.72rem;margin-left:.4rem}
+  main{flex:1;min-height:0;position:relative;overflow:hidden;background:
+    radial-gradient(circle at 1px 1px, color-mix(in srgb,var(--text) 6%, transparent) 1px, transparent 0) 0 0/22px 22px}
+  svg{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+  svg.dragging{cursor:grabbing}
+  .box{fill:var(--surface);stroke:var(--border);stroke-width:1.2}
+  .box.api{stroke:var(--accent);stroke-width:1.6}
+  .box.gate{stroke:var(--accent);stroke-width:2;fill:var(--accent-soft)}
+  .group{fill:none;stroke:var(--border);stroke-width:1;stroke-dasharray:5 5}
+  .title{fill:var(--text);font-size:14px;font-weight:600}
+  .sub{fill:var(--muted);font-size:11.5px}
+  .edge{fill:none;stroke:var(--muted);stroke-width:1.4;marker-end:url(#arrow)}
+  .edge.hot{stroke:var(--accent)}
+  .lane{fill:var(--muted);font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+  .note{fill:var(--muted);font-size:11px}
+  .accent{fill:var(--accent)}
+  .gate-label{fill:var(--accent);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase}
+  .swatch{stroke-width:1.2}
+  footer{display:flex;gap:1rem;padding:.45rem 1.1rem;border-top:1px solid var(--border);
+    background:var(--surface);color:var(--muted);font-size:.72rem;flex-wrap:wrap}
+  footer b{color:var(--text);font-weight:600}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">B2</div>
+  <div>
+    <h1>Barney 2 — system and outreach flow</h1>
+    <div class="sub">Echo v5 · eino graph · Enrich.so · SMTP/IMAP · SQLite</div>
+  </div>
+  <div class="grow"></div>
+  <div class="tools">
+    <button id="out" title="Zoom out">−</button>
+    <button id="reset" title="Fit to page">Fit</button>
+    <button id="in" title="Zoom in">+</button>
+  </div>
+  <span class="hint">scroll to zoom · drag to pan · double-click to reset</span>
+  <a href="/">Dashboard</a>
+  <a href="/tracker.html">Progress</a>
+</header>
+
+<main>
+<svg id="flow" viewBox="0 0 1480 940" preserveAspectRatio="xMidYMid meet" role="img"
+     aria-labelledby="ftitle fdesc">
+  <title id="ftitle">Barney 2 architecture and outreach pipeline</title>
+  <desc id="fdesc">Browser talks to Echo, Echo to SQLite. An eino graph worker uses Enrich, Serper,
+    an LLM and SMTP/IMAP. The pipeline runs setup, discovery, profile, enrich, score and write,
+    then approval, send, poll and reply approval.</desc>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7"
+            orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/>
+    </marker>
+  </defs>
+
+  <g id="world">
+    <!-- ================= runtime ================= -->
+    <text class="lane" x="60" y="44">Runtime</text>
+
+    <rect class="box" x="60" y="66" width="190" height="64" rx="9"/>
+    <text class="title" x="155" y="92" text-anchor="middle">web/index.html</text>
+    <text class="sub" x="155" y="110" text-anchor="middle">mock design · one file</text>
+
+    <rect class="box api" x="320" y="66" width="190" height="64" rx="9"/>
+    <text class="title" x="415" y="92" text-anchor="middle">Echo v5</text>
+    <text class="sub" x="415" y="110" text-anchor="middle">/api/v1 · embedded UI</text>
+
+    <rect class="box" x="580" y="66" width="190" height="64" rx="9"/>
+    <text class="title" x="675" y="92" text-anchor="middle">SQLite</text>
+    <text class="sub" x="675" y="110" text-anchor="middle">modernc · CGO off</text>
+
+    <rect class="box" x="320" y="196" width="190" height="64" rx="9"/>
+    <text class="title" x="415" y="222" text-anchor="middle">eino graph</text>
+    <text class="sub" x="415" y="240" text-anchor="middle">worker · 15 min heartbeat</text>
+
+    <rect class="group" x="580" y="176" width="790" height="104" rx="10"/>
+    <text class="note" x="596" y="196">providers</text>
+
+    <rect class="box" x="600" y="204" width="170" height="58" rx="8"/>
+    <text class="title" x="685" y="227" text-anchor="middle">Enrich.so</text>
+    <text class="sub" x="685" y="245" text-anchor="middle">people · verify · credits</text>
+
+    <rect class="box" x="790" y="204" width="170" height="58" rx="8"/>
+    <text class="title" x="875" y="227" text-anchor="middle">Serper</text>
+    <text class="sub" x="875" y="245" text-anchor="middle">discovery queries</text>
+
+    <rect class="box" x="980" y="204" width="170" height="58" rx="8"/>
+    <text class="title" x="1065" y="227" text-anchor="middle">SMTP + IMAP</text>
+    <text class="sub" x="1065" y="245" text-anchor="middle">send · poll · replies</text>
+
+    <rect class="box" x="1170" y="204" width="170" height="58" rx="8"/>
+    <text class="title" x="1255" y="227" text-anchor="middle">LLM</text>
+    <text class="sub" x="1255" y="245" text-anchor="middle">writer · reply drafts</text>
+
+    <path class="edge hot" d="M250 98 H314"/>
+    <text class="note" x="282" y="90" text-anchor="middle">fetch</text>
+    <path class="edge" d="M510 98 H574"/>
+    <path class="edge" d="M415 260 V300"/>
+    <text class="note" x="428" y="284" text-anchor="start">SQLite</text>
+    <path class="edge" d="M510 228 H574"/>
+    <text class="note" x="542" y="220" text-anchor="middle">calls</text>
+
+    <!-- ================= pipeline ================= -->
+    <text class="lane" x="60" y="352">Pipeline — one company’s life</text>
+
+    <!-- row 1 -->
+    <rect class="box" x="60" y="380" width="180" height="64" rx="9"/>
+    <text class="title" x="150" y="406" text-anchor="middle">Setup</text>
+    <text class="sub" x="150" y="424" text-anchor="middle">site → ICP → offers</text>
+
+    <rect class="box" x="270" y="380" width="180" height="64" rx="9"/>
+    <text class="title" x="360" y="406" text-anchor="middle">Analyse site</text>
+    <text class="sub" x="360" y="424" text-anchor="middle">fetch + model draft</text>
+
+    <rect class="box" x="480" y="380" width="180" height="64" rx="9"/>
+    <text class="title" x="570" y="406" text-anchor="middle">ICP + offers</text>
+    <text class="sub" x="570" y="424" text-anchor="middle">reviewed, saved</text>
+
+    <rect class="box" x="690" y="380" width="180" height="64" rx="9"/>
+    <text class="title" x="780" y="406" text-anchor="middle">Discovery</text>
+    <text class="sub" x="780" y="424" text-anchor="middle">Serper → companies</text>
+
+    <rect class="box" x="1110" y="380" width="180" height="64" rx="9"/>
+    <text class="title" x="1200" y="406" text-anchor="middle">Conversation</text>
+    <text class="sub" x="1200" y="424" text-anchor="middle">reply · snooze · opt-out</text>
+
+    <!-- row 2 -->
+    <rect class="box" x="60" y="520" width="180" height="64" rx="9"/>
+    <text class="title" x="150" y="546" text-anchor="middle">Profile</text>
+    <text class="sub" x="150" y="564" text-anchor="middle">tech · hiring · funding</text>
+
+    <rect class="box" x="270" y="520" width="180" height="64" rx="9"/>
+    <text class="title" x="360" y="546" text-anchor="middle">Enrich</text>
+    <text class="sub" x="360" y="564" text-anchor="middle">people + validation</text>
+
+    <rect class="box" x="480" y="520" width="180" height="64" rx="9"/>
+    <text class="title" x="570" y="546" text-anchor="middle">Score</text>
+    <text class="sub" x="570" y="564" text-anchor="middle">rank signals</text>
+
+    <rect class="box" x="690" y="520" width="180" height="64" rx="9"/>
+    <text class="title" x="780" y="546" text-anchor="middle">Write</text>
+    <text class="sub" x="780" y="564" text-anchor="middle">1 hook · 3 steps</text>
+
+    <!-- row 3 -->
+    <rect class="box" x="60" y="660" width="180" height="64" rx="9"/>
+    <text class="title" x="150" y="686" text-anchor="middle">Outbox drafts</text>
+    <text class="sub" x="150" y="704" text-anchor="middle">nothing sent</text>
+
+    <rect class="box gate" x="270" y="660" width="180" height="64" rx="9"/>
+    <text class="title" x="360" y="686" text-anchor="middle">Approve send</text>
+    <text class="sub" x="360" y="704" text-anchor="middle">per email</text>
+    <text class="gate-label" x="360" y="650" text-anchor="middle">approval gate</text>
+
+    <rect class="box" x="480" y="660" width="180" height="64" rx="9"/>
+    <text class="title" x="570" y="686" text-anchor="middle">Send</text>
+    <text class="sub" x="570" y="704" text-anchor="middle">SMTP · warmup · caps</text>
+
+    <rect class="box" x="690" y="660" width="180" height="64" rx="9"/>
+    <text class="title" x="780" y="686" text-anchor="middle">Poll inbox</text>
+    <text class="sub" x="780" y="704" text-anchor="middle">IMAP · classify</text>
+
+    <rect class="box" x="900" y="660" width="180" height="64" rx="9"/>
+    <text class="title" x="990" y="686" text-anchor="middle">Reply draft</text>
+    <text class="sub" x="990" y="704" text-anchor="middle">1 per thread</text>
+
+    <rect class="box gate" x="1110" y="660" width="180" height="64" rx="9"/>
+    <text class="title" x="1200" y="686" text-anchor="middle">Approve reply</text>
+    <text class="sub" x="1200" y="704" text-anchor="middle">per email</text>
+    <text class="gate-label" x="1200" y="650" text-anchor="middle">approval gate</text>
+
+    <!-- row 1 edges -->
+    <path class="edge" d="M240 412 H264"/>
+    <path class="edge" d="M450 412 H474"/>
+    <path class="edge" d="M660 412 H684"/>
+    <path class="edge" d="M780 444 V484 H150 V514"/>
+    <text class="note" x="470" y="478" text-anchor="middle">next company</text>
+
+    <!-- row 2 edges -->
+    <path class="edge" d="M240 552 H264"/>
+    <path class="edge" d="M450 552 H474"/>
+    <path class="edge" d="M660 552 H684"/>
+    <path class="edge" d="M780 584 V624 H150 V654"/>
+    <text class="note" x="470" y="618" text-anchor="middle">no draft exists yet</text>
+
+    <!-- row 3 edges -->
+    <path class="edge" d="M240 692 H264"/>
+    <path class="edge hot" d="M450 692 H474"/>
+    <path class="edge" d="M660 692 H684"/>
+    <path class="edge" d="M870 692 H894"/>
+    <text class="note" x="885" y="740" text-anchor="middle">if reply</text>
+    <path class="edge hot" d="M1080 692 H1104"/>
+    <path class="edge" d="M1200 660 V448"/>
+    <text class="note" x="1212" y="560" text-anchor="start">sent reply</text>
+
+    <!-- legend -->
+    <line class="swatch" x1="60" y1="800" x2="88" y2="800" stroke="var(--muted)"/>
+    <text class="note" x="96" y="804">data flow</text>
+    <line class="swatch" x1="190" y1="800" x2="218" y2="800" stroke="var(--accent)" stroke-width="2"/>
+    <text class="note" x="226" y="804">approval-gated</text>
+    <rect class="swatch" x="360" y="792" width="16" height="16" rx="4" fill="var(--accent-soft)"
+          stroke="var(--accent)" stroke-width="2"/>
+    <text class="note" x="384" y="804">nothing sends without a person</text>
+    <text class="note" x="60" y="836">Signals rank: hiring &gt; funding &gt; AI-built app &gt; tech gap &gt; incumbent agency &gt; industry.</text>
+    <text class="note" x="60" y="856">Hooks expire: −50% after 45 days, unused after 90. One hook per email; 3 steps maximum.</text>
+  </g>
+</svg>
+</main>
+
+<footer>
+  <span><b>Solid</b> data flow</span>
+  <span><b>Accent</b> approval gate</span>
+  <span><b>Enrich</b> is the only people provider</span>
+  <span><b>Every send</b> needs per-email approval</span>
+</footer>
+
+<script>
+  const svg = document.getElementById("flow");
+  const world = document.getElementById("world");
+  const MIN = 0.45, MAX = 7;
+  let scale = 1, tx = 0, ty = 0;
+
+  function draw() {
+    world.setAttribute("transform", `translate(${tx} ${ty}) scale(${scale})`);
+  }
+
+  // Screen point in the SVG's viewBox coordinates.
+  function toUser(event) {
+    const pt = svg.createSVGPoint();
+    pt.x = event.clientX;
+    pt.y = event.clientY;
+    return pt.matrixTransform(svg.getScreenCTM().inverse());
+  }
+
+  function zoomAt(point, factor) {
+    const next = Math.min(MAX, Math.max(MIN, scale * factor));
+    const wx = (point.x - tx) / scale;
+    const wy = (point.y - ty) / scale;
+    scale = next;
+    tx = point.x - wx * scale;
+    ty = point.y - wy * scale;
+    draw();
+  }
+
+  svg.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    zoomAt(toUser(event), event.deltaY < 0 ? 1.12 : 1 / 1.12);
+  }, { passive: false });
+
+  let drag = null;
+  svg.addEventListener("pointerdown", (event) => {
+    drag = toUser(event);
+    svg.classList.add("dragging");
+    svg.setPointerCapture(event.pointerId);
+  });
+  svg.addEventListener("pointermove", (event) => {
+    if (!drag) return;
+    const point = toUser(event);
+    tx += point.x - drag.x;
+    ty += point.y - drag.y;
+    drag = point;
+    draw();
+  });
+  const stop = (event) => {
+    drag = null;
+    svg.classList.remove("dragging");
+    if (event.pointerId !== undefined && svg.hasPointerCapture(event.pointerId)) {
+      svg.releasePointerCapture(event.pointerId);
+    }
+  };
+  svg.addEventListener("pointerup", stop);
+  svg.addEventListener("pointercancel", stop);
+
+  function resetView() {
+    scale = 1; tx = 0; ty = 0; draw();
+  }
+  document.getElementById("in").addEventListener("click", () => zoomAt({ x: 740, y: 470 }, 1.2));
+  document.getElementById("out").addEventListener("click", () => zoomAt({ x: 740, y: 470 }, 1 / 1.2));
+  document.getElementById("reset").addEventListener("click", resetView);
+  svg.addEventListener("dblclick", resetView);
+
+  draw();
+</script>
+</body>
+</html>

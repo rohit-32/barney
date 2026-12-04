@@ -54,6 +54,8 @@
   .tag.blocked{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 40%,var(--border))}
   footer{color:var(--muted);font-size:.74rem;margin-top:1.4rem}
   code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.85em}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
 </style>
 </head>
 <body>
@@ -70,9 +72,22 @@
       <div class="sub" id="tally">0 of 0</div>
     </div>
     <a class="sub" href="/">Dashboard →</a>
+    <a class="sub" href="/flow.html">Flow diagram →</a>
   </header>
 
   <div class="bar"><span id="fill" style="width:0"></span></div>
+
+  <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+       padding:.8rem .95rem;margin-bottom:.9rem">
+    <div class="sub" style="text-transform:uppercase;letter-spacing:.07em;font-size:.64rem;
+         color:var(--muted);margin-bottom:.4rem">Commit cadence</div>
+    <ul style="list-style:none;margin:0;padding:0;font-size:.82rem">
+      <li style="padding:.16rem 0">Commit at every green checkpoint: <code>make checkpoint MSG="feat(scope): summary"</code></li>
+      <li style="padding:.16rem 0">Also every 30 minutes when working unattended, or when a tracker item flips to <code>done</code>.</li>
+      <li style="padding:.16rem 0">Never commit red: build and the touched tests pass first. One logical change per commit.</li>
+      <li style="padding:.16rem 0">Tracker updates ride in the same commit as the code. Tag the phase: <code>git tag phase-N</code>.</li>
+    </ul>
+  </div>
 
   <!-- status: todo | doing | done | blocked -->
   <section class="phase">
@@ -184,6 +199,16 @@
       <li data-status="todo"><span class="box"></span><span class="t">Export CSV + on-demand backup + pre-migration snapshot</span></li>
       <li data-status="todo"><span class="box"></span><span class="t">One static binary, Docker image, no Node</span></li>
       <li data-status="todo"><span class="box"></span><span class="t">Browser smoke: setup → draft → approve → reply</span></li>
+    </ul>
+  </section>
+
+  <section class="phase">
+    <h2>11 · Delivery <span class="n">prompt · flow · tracker</span><span class="state tag" data-state></span></h2>
+    <ul>
+      <li data-status="done"><span class="box">✓</span><span class="t">Detailed <code>PROMPT.md</code> with commit cadence and per-phase definition of done</span></li>
+      <li data-status="done"><span class="box">✓</span><span class="t">Zoomable flow diagram at <code>/flow.html</code></span></li>
+      <li data-status="done"><span class="box">✓</span><span class="t"><code>make commit</code> / <code>make checkpoint</code> helpers</span></li>
+      <li data-status="done"><span class="box">✓</span><span class="t">Tracker links the flow, dashboard and commit rules</span></li>
     </ul>
   </section>
 

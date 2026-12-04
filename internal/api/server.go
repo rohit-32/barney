@@ -29,6 +29,10 @@ func New(log *slog.Logger) *echo.Echo {
 		return c.Blob(http.StatusOK, "text/html; charset=utf-8", web.Tracker)
 	})
 
+	e.GET("/flow.html", func(c *echo.Context) error {
+		return c.Blob(http.StatusOK, "text/html; charset=utf-8", web.Flow)
+	})
+
 	e.GET("/", func(c *echo.Context) error {
 		return c.Blob(http.StatusOK, "text/html; charset=utf-8", web.Index)
 	})

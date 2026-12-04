@@ -9,3 +9,6 @@ var Index []byte
 
 //go:embed tracker.html
 var Tracker []byte
+
+//go:embed flow.html
+var Flow []byte

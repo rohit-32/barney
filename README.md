@@ -11,7 +11,14 @@ Self-hosted cold-outreach engine. One Go binary:
   interactive mock. No Node, no React, no build step.
 
 The full build contract lives in `PROMPT.md` (local, untracked). Build progress is at
-`/tracker.html`.
+`/tracker.html`; the zoomable system and pipeline diagram is at `/flow.html`.
+
+## Commits
+
+```bash
+make commit MSG="feat(store): add schema and idempotent migrate"
+make checkpoint MSG="feat(agent): wire discovery node"   # runs tests first
+```
 
 ## Run
 
