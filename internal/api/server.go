@@ -21,6 +21,7 @@ import (
 	"github.com/oc-products/barney/internal/enrich"
 	"github.com/oc-products/barney/internal/llm"
 	"github.com/oc-products/barney/internal/mail"
+	"github.com/oc-products/barney/internal/service"
 	"github.com/oc-products/barney/internal/store"
 	"github.com/oc-products/barney/web"
 )
@@ -31,6 +32,7 @@ type Server struct {
 	Log     *slog.Logger
 	Store   *store.Store
 	Agent   *agent.Agent
+	Svc     *service.Service
 	LLM     llm.Client
 	Mail    *mail.Service
 	Enrich  *enrich.Client
@@ -41,12 +43,16 @@ type Server struct {
 
 // New builds the HTTP surface: the embedded React dashboard and tracker on /,
 // and the JSON API under /api/v1.
-func New(log *slog.Logger, st *store.Store, ag *agent.Agent, mailSvc *mail.Service, model llm.Client, enrichClient *enrich.Client, trigger func()) *echo.Echo {
+func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agent, mailSvc *mail.Service, model llm.Client, enrichClient *enrich.Client, trigger func()) *echo.Echo {
 	if log == nil {
 		log = slog.Default()
 	}
+	if svc == nil {
+		svc = service.New(st, model, log)
+	}
+	svc.Trigger = trigger
 	s := &Server{
-		Log: log, Store: st, Agent: ag, LLM: model, Mail: mailSvc, Enrich: enrichClient,
+		Log: log, Store: st, Agent: ag, Svc: svc, LLM: model, Mail: mailSvc, Enrich: enrichClient,
 		HTTP: agent.SafeClient(), Trigger: trigger,
 		Now: func() time.Time { return time.Now().UTC() },
 	}
@@ -97,6 +103,9 @@ func New(log *slog.Logger, st *store.Store, ag *agent.Agent, mailSvc *mail.Servi
 	g.POST("/projects", s.handleNewProject)
 	g.POST("/mailboxes", s.handleAddMailbox)
 	g.POST("/mailboxes/:id/test", s.handleTestMailbox)
+	g.GET("/templates", s.handleListTemplates)
+	g.POST("/templates", s.handleCreateTemplate)
+	g.PATCH("/templates/:id", s.handleUpdateTemplate)
 	g.POST("/campaigns/enroll", s.handleEnroll)
 	g.PATCH("/campaigns/:id", s.handleCampaignStatus)
 	g.POST("/outbox/approve", s.handleBulkApprove)
@@ -151,6 +160,7 @@ func (s *Server) handleState(c *echo.Context) error {
 
 type analyseRequest struct {
 	Domain string `json:"domain"`
+	DryRun bool   `json:"dry_run"`
 }
 
 func (s *Server) handleAnalyse(c *echo.Context) error {
@@ -158,139 +168,14 @@ func (s *Server) handleAnalyse(c *echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return bad(c, http.StatusBadRequest, "invalid json")
 	}
-	if _, err := s.analyse(c.Request().Context(), req.Domain); err != nil {
+	draft, err := s.Svc.AnalyseSite(c.Request().Context(), req.Domain, req.DryRun)
+	if err != nil {
 		return bad(c, http.StatusBadRequest, err.Error())
 	}
+	if req.DryRun {
+		return c.JSON(http.StatusOK, draft)
+	}
 	return c.JSON(http.StatusOK, map[string]any{"ok": true})
-}
-
-// draftSite is the result of reading a homepage.
-type draftSite struct {
-	Domain  string
-	Name    string
-	ICP     store.ICP
-	Offers  []store.Offer
-	Product string
-}
-
-func (s *Server) analyse(ctx context.Context, rawDomain string) (draftSite, error) {
-	d, ok := domain.NormalizeDomain(rawDomain)
-	if !ok {
-		return draftSite{}, fmt.Errorf("not a usable domain: %q", rawDomain)
-	}
-	html := ""
-	if page, _, err := agent.FetchPublic(ctx, s.HTTP, "https://"+d); err == nil {
-		html = page
-	}
-	facts := agent.SiteFactsFromHTML(html)
-	draft := s.deterministicDraft(d, facts)
-	if s.LLM != nil {
-		if refined, ok := s.modelDraft(ctx, draft, facts); ok {
-			draft = refined
-		}
-	}
-	if err := s.Store.SaveProject(ctx, draft.Name, d); err != nil {
-		return draft, err
-	}
-	_ = s.Store.SetSetting(ctx, "icp", draft.ICP)
-	_ = s.Store.SetSetting(ctx, "offers", draft.Offers)
-	_ = s.Store.SetSetting(ctx, "product", draft.Product)
-	_ = s.Store.SetSetting(ctx, "setup", store.Setup{Step: 1, Domain: d})
-	s.Store.AddEvent(ctx, "setup", "site analysed · ICP and offers drafted", false)
-	return draft, nil
-}
-
-func (s *Server) deterministicDraft(d string, facts agent.SiteFacts) draftSite {
-	name := firstNonEmpty(facts.Name, titleFromDomain(d))
-	industries := []string{"B2B software"}
-	if facts.AIBuilt {
-		industries = []string{"AI-native startups", "SaaS"}
-	} else if facts.Tech != nil {
-		industries = []string{"SaaS", "software teams"}
-	}
-	triggers := facts.Tech
-	if triggers == nil {
-		triggers = []string{}
-	}
-	icp := store.ICP{
-		Industries: industries,
-		Size:       "10–200 employees",
-		Titles:     []string{"CTO", "VP Engineering", "Head of Product", "Founder"},
-		Geo:        []string{"United States", "United Kingdom", "Germany"},
-		Triggers:   triggers,
-		Exclude:    []string{"agencies", "staffing firms", "directories"},
-	}
-	offers := []store.Offer{
-		{
-			ID: "of1", Name: "Senior engineering capacity", On: true,
-			Angle:  "A shipping team that does not need to hire to unblock the roadmap.",
-			Signal: "HIRING_ROLE — an engineering role open for 30+ days",
-			Proof:  "Two React/Next builds shipped this year, one stalled migration rescued.",
-			CTA:    "30-minute call",
-		},
-		{
-			ID: "of2", Name: "AI-built app risk review", On: true,
-			Angle:  "A product built with an AI builder that works in the demo and not under load.",
-			Signal: "TECH_STACK — AI builder artifacts, thin auth, no schema",
-			Proof:  "Fixed-scope review: five risks, ranked, with the one fix that matters first.",
-			CTA:    "Book the review",
-		},
-		{
-			ID: "of3", Name: "Frontend and API hardening", On: true,
-			Angle:  "A working product that needs the unglamorous work before the next customer.",
-			Signal: "NO_SCHEMA_MARKUP — no structured data on a commercial site",
-			Proof:  "One release moved from a three-week to a four-day cadence.",
-			CTA:    "30-minute call",
-		},
-	}
-	product := "senior engineering capacity, fixed scope"
-	if facts.AIBuilt {
-		product = "fixed-scope review of AI-built apps"
-	}
-	return draftSite{Domain: d, Name: name, ICP: icp, Offers: offers, Product: product}
-}
-
-func (s *Server) modelDraft(ctx context.Context, base draftSite, facts agent.SiteFacts) (draftSite, bool) {
-	prompt := fmt.Sprintf(`Site: %s
-Detected tech: %s
-Description: %s
-
-Draft the ICP and three offers for cold outreach. Return JSON only:
-{"icp":{"industries":[],"size":"","titles":[],"geo":[],"triggers":[],"exclude":[]},
- "offers":[{"name":"","angle":"","signal":"","proof":"","cta":""}],
- "product_text":""}`,
-		base.Domain, strings.Join(facts.Tech, ", "), facts.Description)
-	raw, err := s.LLM.Complete(ctx, "You are a B2B outbound strategist. Be concrete, never invent proof.", prompt)
-	if err != nil {
-		return base, false
-	}
-	var parsed struct {
-		ICP     store.ICP     `json:"icp"`
-		Offers  []store.Offer `json:"offers"`
-		Product string        `json:"product_text"`
-	}
-	if err := json.Unmarshal([]byte(llm.JSON(raw)), &parsed); err != nil {
-		return base, false
-	}
-	icp := parsed.ICP
-	if len(icp.Industries) == 0 || len(icp.Titles) == 0 || len(icp.Exclude) == 0 {
-		return base, false
-	}
-	offers := parsed.Offers
-	if len(offers) == 0 {
-		return base, false
-	}
-	for i := range offers {
-		if offers[i].ID == "" {
-			offers[i].ID = fmt.Sprintf("of%d", i+1)
-		}
-		offers[i].On = true
-	}
-	product := parsed.Product
-	if product == "" {
-		product = base.Product
-	}
-	return draftSite{Domain: base.Domain, Name: base.Name, ICP: icp, Offers: offers, Product: product}, true
 }
 
 type applyRequest struct {
@@ -305,82 +190,20 @@ func (s *Server) handleApply(c *echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return bad(c, http.StatusBadRequest, "invalid json")
 	}
-	ctx := c.Request().Context()
-	d, ok := domain.NormalizeDomain(firstNonEmpty(req.Domain, currentDomain(ctx, s)))
-	if !ok {
-		return bad(c, http.StatusBadRequest, "domain required")
+	err := s.Svc.ApplyICP(c.Request().Context(), service.ApplyInput{
+		Domain: req.Domain, ICP: req.ICP, Offers: req.Offers, ProductText: req.ProductText,
+	})
+	if err != nil {
+		return bad(c, http.StatusBadRequest, err.Error())
 	}
-	if len(req.ICP.Industries) == 0 {
-		return bad(c, http.StatusBadRequest, "ICP needs at least one industry")
-	}
-	for i := range req.Offers {
-		if req.Offers[i].ID == "" {
-			req.Offers[i].ID = fmt.Sprintf("of%d", i+1)
-		}
-	}
-	_ = s.Store.SaveProject(ctx, projectName(ctx, s, d), d)
-	_ = s.Store.SetSetting(ctx, "icp", req.ICP)
-	_ = s.Store.SetSetting(ctx, "offers", req.Offers)
-	_ = s.Store.SetSetting(ctx, "product", req.ProductText)
-	_ = s.Store.SetSetting(ctx, "setup", store.Setup{Step: 2, Domain: d, Completed: false})
-	for _, o := range req.Offers {
-		if !o.On {
-			continue
-		}
-		if _, err := s.Store.TemplateForOffer(ctx, o.ID); err == nil {
-			continue
-		}
-		sig := signalFromOffer(o)
-		steps := agent.FallbackSequence(agent.WriteInput{Offer: o, Signal: sig})
-		_, _ = s.Store.InsertTemplate(ctx, o.Name, o.ID, steps)
-	}
-	s.Store.AddEvent(ctx, "setup", "ICP and offers applied", false)
 	return c.JSON(http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleComplete(c *echo.Context) error {
-	ctx := c.Request().Context()
-	setup := store.Setup{}
-	_ = s.Store.GetSetting(ctx, "setup", &setup)
-	setup.Step = 3
-	setup.Completed = true
-	if err := s.Store.SetSetting(ctx, "setup", setup); err != nil {
+	if err := s.Svc.CompleteSetup(c.Request().Context()); err != nil {
 		return bad(c, http.StatusInternalServerError, err.Error())
 	}
-	s.Store.AddEvent(ctx, "setup", "setup complete", false)
 	return c.JSON(http.StatusOK, map[string]any{"ok": true})
-}
-
-func currentDomain(ctx context.Context, s *Server) string {
-	p, err := s.Store.ActiveProject(ctx)
-	if err != nil {
-		return ""
-	}
-	return p.Domain
-}
-
-func projectName(ctx context.Context, s *Server, fallback string) string {
-	if p, err := s.Store.ActiveProject(ctx); err == nil && p.Name != "" {
-		return p.Name
-	}
-	return titleFromDomain(fallback)
-}
-
-func titleFromDomain(d string) string {
-	base := strings.Split(d, ".")[0]
-	if base == "" {
-		return d
-	}
-	return strings.ToUpper(base[:1]) + base[1:]
-}
-
-func signalFromOffer(o store.Offer) store.Observation {
-	code, value, _ := strings.Cut(o.Signal, "—")
-	code = strings.TrimSpace(code)
-	if code == "" {
-		code = "TECH_STACK"
-	}
-	return store.Observation{Code: code, Value: strings.TrimSpace(value)}
 }
 
 // ------------------------------------------------------------ discovery
@@ -408,25 +231,7 @@ func (s *Server) handleImport(c *echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return bad(c, http.StatusBadRequest, "invalid json")
 	}
-	ctx := c.Request().Context()
-	imported, skipped := 0, 0
-	for _, line := range strings.FieldsFunc(req.Text, func(r rune) bool { return r == '\n' || r == ',' || r == ';' || r == '\t' }) {
-		d, ok := domain.NormalizeDomain(line)
-		if !ok {
-			skipped++
-			continue
-		}
-		_, created, err := s.Store.UpsertCompany(ctx, d, titleFromDomain(d), "new")
-		if err != nil || !created {
-			skipped++
-			continue
-		}
-		imported++
-	}
-	if imported > 0 {
-		s.Store.AddEvent(ctx, "import", fmt.Sprintf("%d domains imported", imported), false)
-		s.trigger(ctx)
-	}
+	imported, skipped := s.Svc.ImportDomains(c.Request().Context(), req.Text)
 	return c.JSON(http.StatusOK, map[string]any{"imported": imported, "skipped": skipped})
 }
 
@@ -440,19 +245,10 @@ func (s *Server) handleNewProject(c *echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return bad(c, http.StatusBadRequest, "invalid json")
 	}
-	d, ok := domain.NormalizeDomain(req.Domain)
-	if !ok {
-		return bad(c, http.StatusBadRequest, "domain required")
-	}
-	name := strings.TrimSpace(req.Name)
-	if name == "" {
-		name = titleFromDomain(d)
-	}
 	ctx := c.Request().Context()
-	if _, err := s.Store.NewProject(ctx, name, d); err != nil {
-		return bad(c, http.StatusInternalServerError, err.Error())
+	if _, err := s.Svc.NewProject(ctx, req.Name, req.Domain); err != nil {
+		return bad(c, http.StatusBadRequest, err.Error())
 	}
-	_, _ = s.analyse(ctx, d)
 	return c.JSON(http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -565,6 +361,46 @@ func (s *Server) handleTestMailbox(c *echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"ok": true, "test": "smtp ok · imap ok"})
 }
 
+// --------------------------------------------------------------- templates
+
+type templateRequest struct {
+	Name  string               `json:"name"`
+	Offer string               `json:"offer"`
+	On    *bool                `json:"on"`
+	Steps []store.TemplateStep `json:"steps"`
+}
+
+func (s *Server) handleListTemplates(c *echo.Context) error {
+	tpls, err := s.Store.ListTemplates(c.Request().Context())
+	if err != nil {
+		return bad(c, http.StatusInternalServerError, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]any{"templates": tpls})
+}
+
+func (s *Server) handleCreateTemplate(c *echo.Context) error {
+	var req templateRequest
+	if err := c.Bind(&req); err != nil {
+		return bad(c, http.StatusBadRequest, "invalid json")
+	}
+	id, err := s.Svc.CreateTemplate(c.Request().Context(), req.Name, req.Offer, req.Steps)
+	if err != nil {
+		return bad(c, http.StatusBadRequest, err.Error())
+	}
+	return c.JSON(http.StatusCreated, map[string]any{"ok": true, "id": id})
+}
+
+func (s *Server) handleUpdateTemplate(c *echo.Context) error {
+	var req templateRequest
+	if err := c.Bind(&req); err != nil {
+		return bad(c, http.StatusBadRequest, "invalid json")
+	}
+	if err := s.Svc.UpdateTemplate(c.Request().Context(), c.Param("id"), &req.Name, &req.Offer, req.On, req.Steps); err != nil {
+		return bad(c, http.StatusBadRequest, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]any{"ok": true})
+}
+
 // --------------------------------------------------------------- campaigns
 
 type enrollRequest struct {
@@ -577,55 +413,11 @@ func (s *Server) handleEnroll(c *echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return bad(c, http.StatusBadRequest, "invalid json")
 	}
-	ctx := c.Request().Context()
-	tpl, err := s.Store.GetTemplate(ctx, req.TemplateID)
+	result, err := s.Svc.Enroll(c.Request().Context(), req.TemplateID, req.CompanyIDs)
 	if err != nil {
-		req.TemplateID = s.Store.TemplateIDForCampaign(ctx, req.TemplateID)
-		tpl, err = s.Store.GetTemplate(ctx, req.TemplateID)
+		return bad(c, http.StatusBadRequest, err.Error())
 	}
-	if err != nil {
-		return bad(c, http.StatusBadRequest, "template not found")
-	}
-	prospects, err := s.Store.VerifiedProspectsForCompanies(ctx, req.CompanyIDs)
-	if err != nil {
-		return bad(c, http.StatusInternalServerError, err.Error())
-	}
-	campaignID, err := s.Store.EnsureCampaign(ctx, tpl.ID)
-	if err != nil {
-		return bad(c, http.StatusInternalServerError, err.Error())
-	}
-	now := s.now()
-	created := 0
-	companyCache := map[string]store.Company{}
-	for _, p := range prospects {
-		company, ok := companyCache[p.CompanyID]
-		if !ok {
-			company, _ = s.Store.CompanyByID(ctx, p.CompanyID)
-			companyCache[p.CompanyID] = company
-		}
-		for i, step := range tpl.Steps {
-			if i >= 3 {
-				break
-			}
-			hours := step.DelayHours
-			if i > 0 && hours <= 0 {
-				hours = i * 72
-			}
-			_, ok, err := s.Store.InsertDraft(ctx, store.Draft{
-				ProspectID: p.ID, CampaignID: campaignID, Step: i + 1,
-				Subject: agent.RenderTags(step.Subject, p, company),
-				Body:    agent.RenderTags(step.Body, p, company),
-				Status:  "draft", SendAt: now.Add(time.Duration(hours) * time.Hour).Format(store.TimeFormat),
-				Kind: "cold", Score: p.Score,
-			})
-			if err == nil && ok {
-				created++
-			}
-		}
-		_ = s.Store.MarkProspectStatus(ctx, p.ID, "queued")
-	}
-	s.Store.AddEvent(ctx, "enroll", fmt.Sprintf("%d companies enrolled · %d drafts", len(req.CompanyIDs), created), false)
-	return c.JSON(http.StatusOK, map[string]any{"ok": true, "campaign_id": campaignID, "drafts": created})
+	return c.JSON(http.StatusOK, map[string]any{"ok": true, "campaign_id": result.CampaignID, "drafts": result.Drafts})
 }
 
 type statusRequest struct {
@@ -637,17 +429,8 @@ func (s *Server) handleCampaignStatus(c *echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return bad(c, http.StatusBadRequest, "invalid json")
 	}
-	status := strings.ToLower(strings.TrimSpace(req.Status))
-	switch status {
-	case "on", "active", "running":
-		status = "active"
-	case "off", "paused", "pause":
-		status = "paused"
-	default:
-		return bad(c, http.StatusBadRequest, "status must be active or paused")
-	}
-	if err := s.Store.SetCampaignStatus(c.Request().Context(), c.Param("id"), status); err != nil {
-		return bad(c, http.StatusInternalServerError, err.Error())
+	if err := s.Svc.SetCampaignStatus(c.Request().Context(), c.Param("id"), req.Status); err != nil {
+		return bad(c, http.StatusBadRequest, err.Error())
 	}
 	return c.JSON(http.StatusOK, map[string]any{"ok": true})
 }
@@ -664,11 +447,9 @@ func (s *Server) handleApprove(c *echo.Context) error {
 }
 
 func (s *Server) handleReject(c *echo.Context) error {
-	ctx := c.Request().Context()
-	if err := s.Store.RejectOutbox(ctx, c.Param("id")); err != nil {
+	if err := s.Svc.RejectDraft(c.Request().Context(), c.Param("id")); err != nil {
 		return bad(c, http.StatusConflict, err.Error())
 	}
-	s.Store.AddEvent(ctx, "reject", "draft rejected · reason recorded", false)
 	return c.JSON(http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -696,11 +477,10 @@ func (s *Server) handleBulkReject(c *echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return bad(c, http.StatusBadRequest, "invalid json")
 	}
-	n, err := s.Store.BulkReject(c.Request().Context(), req.IDs)
+	n, err := s.Svc.BulkReject(c.Request().Context(), req.IDs)
 	if err != nil {
 		return bad(c, http.StatusInternalServerError, err.Error())
 	}
-	s.Store.AddEvent(c.Request().Context(), "reject", fmt.Sprintf("%d drafts rejected", n), false)
 	return c.JSON(http.StatusOK, map[string]any{"ok": true, "rejected": n})
 }
 
@@ -714,18 +494,8 @@ func (s *Server) handleEditDraft(c *echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return bad(c, http.StatusBadRequest, "invalid json")
 	}
-	ctx := c.Request().Context()
-	row, err := s.Store.OutboxRow(ctx, c.Param("id"))
+	err := s.Svc.EditDraft(c.Request().Context(), c.Param("id"), req.Subject, req.Body)
 	if err != nil {
-		return bad(c, http.StatusNotFound, "draft not found")
-	}
-	if req.Subject != "" {
-		row.Subject = req.Subject
-	}
-	if req.Body != "" {
-		row.Body = req.Body
-	}
-	if err := s.Store.EditDraft(ctx, row.ID, row.Subject, row.Body); err != nil {
 		return bad(c, http.StatusConflict, err.Error())
 	}
 	return c.JSON(http.StatusOK, map[string]any{"ok": true})
@@ -742,15 +512,9 @@ func (s *Server) handleSnooze(c *echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return bad(c, http.StatusBadRequest, "invalid json")
 	}
-	if req.Days <= 0 {
-		req.Days = 90
-	}
-	ctx := c.Request().Context()
-	until := s.now().AddDate(0, 0, req.Days)
-	if err := s.Store.SnoozeConversation(ctx, c.Param("id"), until, "snoozed"); err != nil {
+	if err := s.Svc.Snooze(c.Request().Context(), c.Param("id"), req.Days); err != nil {
 		return bad(c, http.StatusInternalServerError, err.Error())
 	}
-	s.Store.AddEvent(ctx, "snooze", fmt.Sprintf("conversation snoozed %d days", req.Days), false)
 	return c.JSON(http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -766,22 +530,9 @@ func (s *Server) handleSuppression(c *echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return bad(c, http.StatusBadRequest, "invalid json")
 	}
-	ctx := c.Request().Context()
-	if err := s.Store.AddSuppression(ctx, req.Value, req.Kind, req.Reason, "manual"); err != nil {
+	if err := s.Svc.Suppress(c.Request().Context(), req.Value, req.Kind, req.Reason, req.ConversationID); err != nil {
 		return bad(c, http.StatusBadRequest, err.Error())
 	}
-	if req.ConversationID != "" {
-		if conv, err := s.Store.ConversationByID(ctx, req.ConversationID); err == nil {
-			_, _ = s.Store.CancelPendingSteps(ctx, conv.CompanyID)
-			_ = s.Store.SetConversationStatus(ctx, conv.ID, "closed")
-			if p, err := s.Store.ProspectByID(ctx, conv.ProspectID); err == nil {
-				if d := domain.DomainOf(p.Email); d != "" {
-					_ = s.Store.AddSuppression(ctx, d, "domain", firstNonEmpty(req.Reason, "opt-out"), "manual")
-				}
-			}
-		}
-	}
-	s.Store.AddEvent(ctx, "suppress", req.Value+" suppressed", false)
 	return c.JSON(http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -792,27 +543,8 @@ func (s *Server) handleSignal(c *echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return bad(c, http.StatusBadRequest, "invalid json")
 	}
-	ctx := c.Request().Context()
-	code := strings.ToUpper(c.Param("code"))
-	status := strings.ToLower(strings.TrimSpace(req.Status))
-	if status != "confirmed" && status != "proposed" {
-		return bad(c, http.StatusBadRequest, "status must be confirmed or proposed")
-	}
-	known := false
-	for _, sig := range signalCatalog {
-		if sig.Code == code {
-			known = true
-			break
-		}
-	}
-	if !known {
-		return bad(c, http.StatusNotFound, "unknown signal")
-	}
-	overrides := map[string]string{}
-	_ = s.Store.GetSetting(ctx, "signals", &overrides)
-	overrides[code] = status
-	if err := s.Store.SetSetting(ctx, "signals", overrides); err != nil {
-		return bad(c, http.StatusInternalServerError, err.Error())
+	if err := s.Svc.SetSignal(c.Request().Context(), c.Param("code"), req.Status); err != nil {
+		return bad(c, http.StatusBadRequest, err.Error())
 	}
 	return c.JSON(http.StatusOK, map[string]any{"ok": true})
 }
@@ -931,28 +663,17 @@ func (s *Server) handlePause(c *echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return bad(c, http.StatusBadRequest, "invalid json")
 	}
-	ctx := c.Request().Context()
-	_, _, _, sending, _, _ := s.Store.Settings(ctx)
-	sending.Paused = req.Paused
-	sending.PauseReason = req.Reason
-	if err := s.Store.SetSetting(ctx, "sending", sending); err != nil {
+	if err := s.Svc.Pause(c.Request().Context(), req.Paused, req.Reason); err != nil {
 		return bad(c, http.StatusInternalServerError, err.Error())
-	}
-	if req.Paused {
-		s.Store.AddEvent(ctx, "pause", "all work paused — nothing sends, nothing polls", true)
-	} else {
-		s.Store.AddEvent(ctx, "pause", "resumed", false)
 	}
 	return c.JSON(http.StatusOK, map[string]any{"ok": true, "paused": req.Paused})
 }
 
 func (s *Server) handleBackup(c *echo.Context) error {
-	ctx := c.Request().Context()
-	path, err := s.Store.Backup(ctx)
+	path, err := s.Svc.Backup(c.Request().Context())
 	if err != nil {
 		return bad(c, http.StatusInternalServerError, err.Error())
 	}
-	s.Store.AddEvent(ctx, "backup", "backup written to "+path, false)
 	return c.JSON(http.StatusOK, map[string]any{"ok": true, "path": path})
 }
 

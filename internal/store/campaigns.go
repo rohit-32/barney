@@ -94,6 +94,22 @@ func (s *Store) EnsureCampaign(ctx context.Context, templateID string) (string, 
 	return id, err
 }
 
+// UpdateTemplate rewrites a template's editable fields.
+func (s *Store) UpdateTemplate(ctx context.Context, id, name, offer string, steps []TemplateStep) error {
+	raw, err := marshalJSON(steps)
+	if err != nil {
+		return err
+	}
+	res, err := s.DB.ExecContext(ctx, `UPDATE templates SET name = ?, offer = ?, steps = ? WHERE id = ?`, name, offer, raw, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
 // TemplatesWithStats returns templates and their enrolment/reply numbers.
 func (s *Store) TemplatesWithStats(ctx context.Context) ([]Template, map[string]int, map[string]string, error) {
 	tpls, err := s.ListTemplates(ctx)
