@@ -1,0 +1,1271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Barney — Interactive Mock</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f5f2;
+    --surface: #ffffff;
+    --text: #1c1c1a;
+    --muted: #6d6d67;
+    --border: #dcdcd5;
+    --accent: #1f5eff;
+    --accent-soft: rgba(31,94,255,.09);
+    --done: #1f7a4d;
+    --warn: #a86b00;
+    --danger: #b3261e;
+    --radius: 10px;
+    --side: 246px;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141416; --surface: #1d1d21; --text: #ececea; --muted: #9b9b95; --border: #323238;
+      --accent: #6c94ff; --accent-soft: rgba(108,148,255,.14);
+      --done: #5bd39a; --warn: #f0b74e; --danger: #ff6b60;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.45; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  a { color: var(--accent); text-decoration: none; }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .86em; }
+
+  .app { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); min-height: 100vh; }
+  /* ---------- sidebar ---------- */
+  .side { border-right: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; }
+  .brand { padding: 1rem 1rem .7rem; display: flex; align-items: center; gap: .55rem; }
+  .logo { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); display: grid; place-items: center; color: #fff; font-weight: 700; font-size: .8rem; }
+  .brand b { font-size: .95rem; letter-spacing: -.01em; }
+  .brand span { color: var(--muted); font-size: .68rem; display: block; }
+  .project { margin: 0 .7rem .8rem; border: 1px solid var(--border); border-radius: 8px; padding: .55rem .6rem; font-size: .8rem; }
+  .project .plabel { color: var(--muted); font-size: .62rem; text-transform: uppercase; letter-spacing: .07em; }
+  .project .pname { font-weight: 600; margin-top: .1rem; }
+  .project .pdom { color: var(--muted); font-size: .72rem; }
+  nav { padding: .2rem .5rem; flex: 1; overflow-y: auto; }
+  nav button {
+    width: 100%; text-align: left; background: none; border: 0; border-radius: 7px;
+    padding: .45rem .6rem; display: flex; align-items: center; gap: .55rem; color: var(--text);
+    font-size: .85rem; margin-bottom: 1px;
+  }
+  nav button:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+  nav button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  nav button .ico { width: 1.1rem; text-align: center; opacity: .8; font-size: .95rem; }
+  nav .count { margin-left: auto; font-size: .68rem; border: 1px solid var(--border); border-radius: 999px; padding: 0 .38rem; color: var(--muted); }
+  nav .count.hot { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--accent); }
+  nav .grp { color: var(--muted); font-size: .62rem; letter-spacing: .08em; text-transform: uppercase; padding: .9rem .6rem .3rem; }
+  .sidefoot { border-top: 1px solid var(--border); padding: .6rem .7rem; font-size: .72rem; color: var(--muted); }
+  .sidefoot .row { display: flex; justify-content: space-between; gap: .4rem; padding: .12rem 0; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: .35rem; }
+  .dot.ok { background: var(--done); }
+  .dot.warn { background: var(--warn); }
+  .dot.bad { background: var(--danger); }
+
+  /* ---------- layout ---------- */
+  .main { min-width: 0; display: flex; flex-direction: column; }
+  .topbar {
+    position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: .7rem;
+    padding: .7rem 1.4rem; border-bottom: 1px solid var(--border);
+    background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px);
+  }
+  .topbar h1 { margin: 0; font-size: 1rem; letter-spacing: -.01em; }
+  .topbar .crumb { color: var(--muted); font-size: .78rem; }
+  .topbar .grow { flex: 1; }
+  .view { padding: 1.2rem 1.4rem 4rem; max-width: 1180px; width: 100%; }
+  @media (max-width: 900px) { .app { grid-template-columns: 1fr; } .side { position: static; height: auto; } }
+
+  /* ---------- atoms ---------- */
+  .btn { border: 1px solid var(--border); background: var(--surface); border-radius: 7px; padding: .4rem .7rem; font-size: .82rem; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.ghost { border-color: transparent; background: none; color: var(--muted); }
+  .btn.ghost:hover { color: var(--accent); }
+  .btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); }
+  .btn.sm { padding: .25rem .5rem; font-size: .75rem; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+  .card.pad { padding: 1rem 1.1rem; }
+  .grid { display: grid; gap: .8rem; }
+  .g4 { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .g2 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: .7rem .85rem; }
+  .stat .l { color: var(--muted); font-size: .68rem; text-transform: uppercase; letter-spacing: .06em; }
+  .stat .v { font-size: 1.5rem; font-variant-numeric: tabular-nums; line-height: 1.25; }
+  .stat .s { color: var(--muted); font-size: .72rem; }
+  .muted { color: var(--muted); }
+  .small { font-size: .8rem; }
+  .tiny { font-size: .72rem; }
+  h2.sec { font-size: .74rem; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 1.6rem 0 .55rem; display: flex; align-items: baseline; gap: .5rem; }
+  h2.sec .n { letter-spacing: 0; text-transform: none; font-size: .72rem; }
+  h3 { margin: 0 0 .3rem; font-size: .92rem; }
+  .tag { display: inline-block; font-size: .62rem; letter-spacing: .06em; text-transform: uppercase; border: 1px solid var(--border); border-radius: 999px; padding: .14rem .42rem; color: var(--muted); white-space: nowrap; }
+  .tag.ok { color: var(--done); border-color: color-mix(in srgb, var(--done) 40%, var(--border)); }
+  .tag.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--border)); }
+  .tag.bad { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
+  .tag.acc { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+  .tag.solid { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .chips { display: flex; gap: .3rem; flex-wrap: wrap; }
+  .chip { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: .2rem .6rem; font-size: .74rem; color: var(--muted); }
+  .chip.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: .55rem .7rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th { color: var(--muted); font-size: .66rem; text-transform: uppercase; letter-spacing: .07em; font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
+  .rowline { display: flex; align-items: center; gap: .5rem; }
+  .spread { justify-content: space-between; }
+  .stack { display: flex; flex-direction: column; gap: .15rem; }
+  .field { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .7rem; }
+  .field label { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .field input, .field select, .field textarea {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: .45rem .55rem; font-size: .85rem; width: 100%;
+  }
+  .field input:focus, .field textarea:focus, .field select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+  .field .hint { font-size: .72rem; color: var(--muted); }
+  .switch { display: inline-flex; align-items: center; gap: .45rem; font-size: .82rem; }
+  .switch input { width: 32px; height: 18px; appearance: none; background: var(--border); border-radius: 999px; position: relative; cursor: pointer; transition: background .15s; }
+  .switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); transition: transform .15s; }
+  .switch input:checked { background: var(--accent); }
+  .switch input:checked::after { transform: translateX(14px); }
+  .split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: .9rem; }
+  @media (max-width: 1080px) { .split { grid-template-columns: 1fr; } }
+  .empty { color: var(--muted); font-size: .84rem; padding: 1.4rem .8rem; text-align: center; }
+  .banner { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 8px; padding: .7rem .85rem; background: var(--accent-soft); font-size: .84rem; }
+  .banner.warn { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+  .banner.bad { border-left-color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); }
+  .progress { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; }
+  .progress > span { display: block; height: 100%; background: var(--accent); }
+
+  /* ---------- stepper / setup ---------- */
+  .wizard { max-width: 880px; }
+  .steps { display: flex; gap: .4rem; align-items: center; margin: .3rem 0 1.4rem; flex-wrap: wrap; }
+  .steps .st { display: flex; align-items: center; gap: .45rem; font-size: .78rem; color: var(--muted); }
+  .steps .st .num { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border); display: grid; place-items: center; font-size: .68rem; }
+  .steps .st.on { color: var(--text); }
+  .steps .st.on .num { border-color: var(--accent); color: var(--accent); }
+  .steps .st.done .num { background: var(--done); border-color: var(--done); color: #fff; }
+  .steps .bar { width: 26px; height: 1px; background: var(--border); }
+  .hero { padding: 1.4rem 1.5rem; }
+  .hero h2 { font-size: 1.3rem; margin: 0 0 .3rem; letter-spacing: -.015em; }
+  .hero p { margin: 0 0 .9rem; color: var(--muted); max-width: 62ch; }
+  .inputrow { display: flex; gap: .5rem; }
+  .inputrow input { flex: 1; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: .6rem .7rem; font-size: .9rem; }
+  .scan { display: flex; flex-direction: column; gap: .45rem; margin-top: 1rem; }
+  .scan .line { font-size: .8rem; color: var(--muted); opacity: 0; animation: fade .35s forwards; display: flex; gap: .5rem; }
+  .scan .line b { color: var(--text); font-weight: 500; }
+  .scan .line .tick { color: var(--done); }
+  @keyframes fade { to { opacity: 1; } }
+  .offer { border: 1px solid var(--border); border-radius: var(--radius); padding: .85rem .95rem; background: var(--surface); }
+  .offer.off { opacity: .5; }
+  .offer h4 { margin: 0 0 .2rem; font-size: .95rem; }
+  .offer .angle { font-size: .82rem; color: var(--muted); margin: 0 0 .5rem; }
+  .offer dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: .2rem .6rem; font-size: .78rem; }
+  .offer dt { color: var(--muted); }
+  .offer dd { margin: 0; }
+
+  /* ---------- today ---------- */
+  .check { display: flex; gap: .7rem; padding: .7rem .85rem; border-bottom: 1px solid var(--border); align-items: flex-start; }
+  .check:last-child { border-bottom: 0; }
+  .check .mk { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border); display: grid; place-items: center; font-size: .7rem; flex: none; margin-top: .1rem; }
+  .check.done .mk { background: var(--done); border-color: var(--done); color: #fff; }
+  .check.done .t { text-decoration: line-through; color: var(--muted); }
+  .check .t { font-weight: 600; font-size: .86rem; }
+  .check .d { font-size: .78rem; color: var(--muted); }
+  .check .act { margin-left: auto; }
+  .evt { display: grid; grid-template-columns: 5.4rem 1fr auto; gap: .6rem; padding: .4rem 0; border-bottom: 1px dashed var(--border); font-size: .8rem; }
+  .evt:last-child { border-bottom: 0; }
+  .evt time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: .74rem; }
+
+  /* ---------- leads ---------- */
+  .score { display: inline-flex; align-items: center; gap: .4rem; font-variant-numeric: tabular-nums; }
+  .score .bar { width: 44px; height: 5px; border-radius: 999px; background: var(--border); overflow: hidden; }
+  .score .bar span { display: block; height: 100%; background: var(--accent); }
+  .lead-detail { background: color-mix(in srgb, var(--text) 2.5%, transparent); }
+  .lead-detail td { padding: 0; }
+  .lead-inner { padding: .8rem 1rem 1rem 2.4rem; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 1.2rem; }
+  .siglist { list-style: none; margin: 0; padding: 0; font-size: .8rem; }
+  .siglist li { display: flex; gap: .5rem; padding: .18rem 0; }
+  .siglist .c { color: var(--muted); min-width: 7.5rem; }
+  .prospect { display: flex; gap: .5rem; align-items: center; padding: .3rem 0; font-size: .82rem; border-bottom: 1px dashed var(--border); }
+  .prospect:last-child { border-bottom: 0; }
+
+  /* ---------- sequences ---------- */
+  .tpl { padding: .7rem .8rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); margin-bottom: .5rem; cursor: pointer; }
+  .tpl.on { border-color: var(--accent); background: var(--accent-soft); }
+  .tpl .nm { font-weight: 600; font-size: .86rem; }
+  .tpl .mt { color: var(--muted); font-size: .74rem; }
+  .stepbox { border: 1px solid var(--border); border-radius: 8px; padding: .7rem .8rem; margin-bottom: .6rem; background: var(--surface); }
+  .stepbox .hd { display: flex; align-items: center; gap: .5rem; margin-bottom: .5rem; }
+  .stepbox .hd .st { font-size: .66rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .stepbox textarea { width: 100%; min-height: 92px; background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: .5rem .6rem; font-size: .84rem; resize: vertical; }
+  .stepbox input { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: .4rem .55rem; font-size: .84rem; margin-bottom: .35rem; }
+
+  /* ---------- outbox ---------- */
+  .ob { border-bottom: 1px solid var(--border); padding: .7rem .8rem; display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: .7rem; align-items: start; }
+  .ob.sel { background: var(--accent-soft); }
+  .ob .to { font-weight: 600; font-size: .85rem; }
+  .ob .sub { font-size: .82rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ob .hook { font-size: .72rem; color: var(--accent); margin-top: .15rem; }
+  .mail { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: .9rem 1rem; font-size: .84rem; }
+  .mail .h { border-bottom: 1px solid var(--border); padding-bottom: .5rem; margin-bottom: .6rem; font-size: .78rem; color: var(--muted); }
+  .mail .h b { color: var(--text); }
+  .mail .body { white-space: pre-wrap; line-height: 1.55; }
+  .mail .foot { border-top: 1px solid var(--border); margin-top: .7rem; padding-top: .5rem; color: var(--muted); font-size: .74rem; white-space: pre-wrap; }
+  .bulkbar { display: flex; align-items: center; gap: .6rem; padding: .6rem .8rem; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--text) 2%, transparent); font-size: .8rem; }
+
+  /* ---------- inbox ---------- */
+  .thread { display: flex; flex-direction: column; gap: .6rem; padding: .9rem; max-height: 60vh; overflow-y: auto; }
+  .msg { border: 1px solid var(--border); border-radius: 9px; padding: .65rem .8rem; font-size: .84rem; background: var(--surface); }
+  .msg.me { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+  .msg .who { font-size: .72rem; color: var(--muted); margin-bottom: .25rem; }
+  .msg .body { white-space: pre-wrap; line-height: 1.5; }
+  .draft { border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 9px; padding: .7rem .85rem; background: var(--accent-soft); }
+
+  /* ---------- modal / toast ---------- */
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.42); display: grid; place-items: center; padding: 1rem; z-index: 40; }
+  .modal { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; width: min(520px, 100%); padding: 1.1rem 1.2rem; box-shadow: 0 18px 50px rgba(0,0,0,.28); }
+  .modal h3 { font-size: 1rem; margin: 0 0 .2rem; }
+  .modal .sub { color: var(--muted); font-size: .8rem; margin-bottom: .9rem; }
+  .modal .actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
+  .tabs { display: flex; gap: .2rem; border: 1px solid var(--border); border-radius: 8px; padding: .2rem; margin-bottom: .8rem; }
+  .tabs button { flex: 1; border: 0; background: none; border-radius: 6px; padding: .35rem; font-size: .78rem; color: var(--muted); }
+  .tabs button.on { background: var(--accent); color: #fff; font-weight: 600; }
+  #toast { position: fixed; right: 1rem; bottom: 1rem; display: flex; flex-direction: column; gap: .4rem; z-index: 60; }
+  .toast { background: var(--text); color: var(--bg); border-radius: 8px; padding: .55rem .8rem; font-size: .8rem; box-shadow: 0 10px 30px rgba(0,0,0,.25); animation: in .18s ease-out; }
+  @keyframes in { from { transform: translateY(6px); opacity: 0; } }
+  .mockflag { border: 1px dashed color-mix(in srgb, var(--warn) 55%, var(--border)); color: var(--warn); border-radius: 999px; padding: .18rem .55rem; font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <div class="logo">B</div>
+      <div><b>Barney</b><span>self-hosted lead engine</span></div>
+    </div>
+    <div class="project">
+      <div class="plabel">Project</div>
+      <div class="pname" id="pj-name">Outworld Concepts</div>
+      <div class="pdom" id="pj-dom">outworldconcepts.com</div>
+      <button class="btn ghost sm" style="padding-left:0;margin-top:.3rem" data-act="new-project">+ Add project</button>
+    </div>
+    <nav id="nav"></nav>
+    <div class="sidefoot" id="sidefoot"></div>
+  </aside>
+  <div class="main">
+    <div class="topbar">
+      <h1 id="tb-title">Today</h1>
+      <span class="crumb" id="tb-crumb"></span>
+      <div class="grow"></div>
+      <span class="mockflag">Interactive mock</span>
+      <button class="btn sm" data-act="pause">Pause all</button>
+      <button class="btn sm" data-view="settings">Settings</button>
+    </div>
+    <div class="view" id="view"></div>
+  </div>
+</div>
+<div id="modal-root"></div>
+<div id="toast"></div>
+
+<script>
+/* ============================ state ============================ */
+const S = {
+  view: "today",
+  onboarded: false,
+  setupStep: 0,
+  analysing: false,
+  paused: false,
+  project: { name: "Outworld Concepts", domain: "outworldconcepts.com" },
+  mailboxes: [
+    { id: "mb1", email: "rohit@outworldbuilds.xyz", provider: "Gmail", warmupDay: 3, allowance: 11, cap: 50, status: "ok", dmarc: false },
+    { id: "mb2", email: "rohit@outworlddev.xyz", provider: "SMTP", warmupDay: 3, allowance: 11, cap: 50, status: "ok", dmarc: false }
+  ],
+  icp: {
+    industries: ["SaaS", "Fintech", "Healthcare tech", "AI-native startups"],
+    size: "10–200 employees",
+    titles: ["CTO", "VP Engineering", "Head of Product", "Founder"],
+    geo: ["United States", "United Kingdom", "Germany", "Netherlands"],
+    triggers: ["Lovable", "Bolt", "Replit", "Cursor", "Supabase"],
+    exclude: ["agencies", "staffing firms", "directories"]
+  },
+  offers: [
+    { id: "of1", name: "Senior React/Next capacity", on: true,
+      angle: "A shipping team that does not need to hire to unblock the roadmap.",
+      signal: "HIRING_ROLE — an engineering role open for 30+ days",
+      proof: "Two React/Next builds shipped this year, one rescue of a stalled migration.",
+      cta: "30-minute call" },
+    { id: "of2", name: "Mobile modernization", on: true,
+      angle: "An app stuck on an old RN or native toolchain that nobody wants to touch.",
+      signal: "TECH_STACK — React Native pre-0.72 or legacy native artifacts",
+      proof: "One app-store release moved from 3-week to 4-day cadence.",
+      cta: "30-minute call" },
+    { id: "of3", name: "AI-built app risk review", on: true,
+      angle: "A product built with Lovable/Bolt/Cursor that works in the demo and not under load.",
+      signal: "TECH_STACK — AI builder artifacts, no tests, no schema",
+      proof: "Fixed-scope review: 5 risks, ranked, with the one fix that matters first.",
+      cta: "Book the review" }
+  ],
+  companies: [
+    { id: "c1", name: "Northwind Labs", domain: "northwindlabs.com", size: 45, geo: "US", score: 88,
+      signals: [["TECH_STACK", "Lovable + Supabase detected"], ["HIRING_ROLE", "2 engineers, 41 days"], ["NO_SCHEMA_MARKUP", "none"]],
+      prospects: [
+        { name: "Priya Raman", title: "CTO", email: "priya@northwindlabs.com", status: "verified", score: 94 },
+        { name: "Daniel Cho", title: "Head of Product", email: "daniel@northwindlabs.com", status: "risky", score: 71 }
+      ] },
+    { id: "c2", name: "Hawthorn Health", domain: "hawthornhealth.co.uk", size: 120, geo: "UK", score: 81,
+      signals: [["HIRING_ROLE", "Head of Engineering, 12 days"], ["FUNDING_ROUND", "Series A, 6 weeks"], ["BLOG_STALE", "last post 14 months"]],
+      prospects: [{ name: "Amelia Frost", title: "VP Engineering", email: "a.frost@hawthornhealth.co.uk", status: "verified", score: 88 }] },
+    { id: "c3", name: "Ledgerloop", domain: "ledgerloop.de", size: 60, geo: "DE", score: 76,
+      signals: [["FUNDING_ROUND", "Seed €4M, 3 weeks"], ["TECH_STACK", "Next.js + Vercel"], ["NO_ONLINE_BOOKING", "sales-led"]],
+      prospects: [{ name: "Jonas Weber", title: "CTO", email: "j.weber@ledgerloop.de", status: "verified", score: 79 }] },
+    { id: "c4", name: "Fieldnote", domain: "fieldnote.nl", size: 28, geo: "NL", score: 71,
+      signals: [["TECH_STACK", "Bolt.new artifacts"], ["BLOCKS_AI_CRAWLERS", "robots.txt"], ["SITE_PAGE_COUNT", "6"]],
+      prospects: [{ name: "Sanne de Vries", title: "Founder", email: "sanne@fieldnote.nl", status: "verified", score: 82 }] },
+    { id: "c5", name: "Kestrel Pay", domain: "kestrelpay.com", size: 90, geo: "US", score: 64,
+      signals: [["INCUMBENT_AGENCY", "credited in footer"], ["RUNNING_GOOGLE_ADS", "yes"]],
+      prospects: [{ name: "Marcus Bell", title: "Director of Engineering", email: "marcus@kestrelpay.com", status: "risky", score: 58 }] }
+  ],
+  excluded: [{ name: "Bramble Studio", domain: "bramblestudio.com", reason: "agency" }],
+  templates: [
+    { id: "t1", name: "A · React/Next capacity", offer: "of1", on: true, enrolled: 18, replyRate: "6.1%",
+      steps: [
+        { delay: "Day 0", subject: "the second engineer slot", body: "Saw you're hiring a second engineer.\n\nUsually that means the roadmap is outrunning the team — and the hire is months from shipping.\n\nWe drop a senior React/Next engineer in for a fixed block, so the queue moves while you hire.\n\nWorth a look?" },
+        { delay: "Day 3", subject: "one thing we shipped", body: "One of ours took a stalled Next migration from 40% done to released in five weeks, no rewrite.\n\nHappy to send the shape of it if useful." },
+        { delay: "Day 7", subject: "leave it here", body: "I'll stop. If the hire lands and the backlog is still there, my door is open." }
+      ] },
+    { id: "t2", name: "B · Mobile modernization", offer: "of2", on: true, enrolled: 9, replyRate: "4.4%",
+      steps: [
+        { delay: "Day 0", subject: "your release cadence", body: "Your app's last release was 7 weeks ago.\n\nMost teams that slow down are one bad RN version away from a rewrite nobody has time for.\n\nWe do the version jump without changing behaviour first, then modernise in slices.\n\nUseful?" },
+        { delay: "Day 3", subject: "the 4-day cadence", body: "One team we worked with went from a three-week release to four days, same team, no new hires.\n\nAsk me how the first week looked." },
+        { delay: "Day 7", subject: "closing the loop", body: "Last note from me. If the toolchain question comes back, you know where I am." }
+      ] },
+    { id: "t3", name: "C · AI-built app risk review", offer: "of3", on: true, enrolled: 31, replyRate: "9.2%",
+      steps: [
+        { delay: "Day 0", subject: "built with Lovable — quick one", body: "Your site is running on Lovable and Supabase, and the demo holds up.\n\nWhat usually doesn't: permissions, failure paths, and anything that touches money.\n\nWe run a fixed-scope review: five risks, ranked, with the one fix that matters first. Two days, no rewrite.\n\nWant the outline?" },
+        { delay: "Day 3", subject: "the five risks, in order", body: "The last one we did: three of five risks were in one auth check, and the fix was 40 lines.\n\nThat's usually how it goes — one thing, not a rebuild." },
+        { delay: "Day 7", subject: "worth a look?", body: "Leaving it here. If your first real customer is close, the review is cheaper than the incident." }
+      ] }
+  ],
+  outbox: [
+    { id: "o1", to: "Priya Raman", company: "Northwind Labs", email: "priya@northwindlabs.com", step: 1, tpl: "C · AI-built app risk review",
+      hook: "TECH_STACK — Lovable + Supabase", score: 94, status: "draft", sendAt: "today",
+      subject: "built with Lovable — quick one",
+      body: "Priya — your site is running on Lovable and Supabase, and the demo holds up.\n\nWhat usually doesn't: permissions, failure paths, and anything that touches money.\n\nWe run a fixed-scope review: five risks, ranked, with the one fix that matters first. Two days, no rewrite.\n\nWant the outline?" },
+    { id: "o2", to: "Amelia Frost", company: "Hawthorn Health", email: "a.frost@hawthornhealth.co.uk", step: 1, tpl: "A · React/Next capacity",
+      hook: "HIRING_ROLE — Head of Engineering, 12 days", score: 88, status: "draft", sendAt: "today",
+      subject: "the engineering hire", body: "Amelia — you're hiring a Head of Engineering twelve days in.\n\nUsually that means someone is about to own a roadmap that is already behind.\n\nWe put a senior React/Next engineer in for a fixed block, so the queue moves while you hire.\n\nWorth a look?" },
+    { id: "o3", to: "Jonas Weber", company: "Ledgerloop", email: "j.weber@ledgerloop.de", step: 1, tpl: "B · Mobile modernization",
+      hook: "FUNDING_ROUND — Seed €4M, 3 weeks", score: 79, status: "draft", sendAt: "today",
+      subject: "four weeks after the seed", body: "Jonas — four weeks past the seed, the hiring plan usually outruns the engineering one.\n\nIf the mobile rewrite is on the list and nobody owns it, we do that as a fixed block.\n\nWorth 30 minutes?" },
+    { id: "o4", to: "Sanne de Vries", company: "Fieldnote", email: "sanne@fieldnote.nl", step: 1, tpl: "C · AI-built app risk review",
+      hook: "TECH_STACK — Bolt.new artifacts", score: 82, status: "draft", sendAt: "tomorrow",
+      subject: "six pages, no schema", body: "Sanne — six pages, all Bolt-built, no schema markup.\n\nThat's fine for a demo and expensive the moment search or a paying customer shows up.\n\nThe review is two days and ends with one ranked list, not a rebuild.\n\nInterested?" },
+    { id: "o5", to: "Marcus Bell", company: "Kestrel Pay", email: "marcus@kestrelpay.com", step: 1, tpl: "A · React/Next capacity",
+      hook: "INCUMBENT_AGENCY — footer credit", score: 58, status: "hold", sendAt: "held",
+      subject: "your build partner", body: "Marcus — your site credits a build partner in the footer.\n\nNot pitching against them. Teams your size usually have one project the agency is too slow for, and that is the gap we fill.\n\nWorth comparing notes?" }
+  ],
+  convos: [
+    { id: "v1", from: "Priya Raman", company: "Northwind Labs", email: "priya@northwindlabs.com", intent: "interested", status: "needs_you",
+      when: "18m ago", unread: true,
+      thread: [
+        { who: "You", me: true, body: "Priya — your site is running on Lovable and Supabase, and the demo holds up.\n\nWhat usually doesn't: permissions, failure paths, and anything that touches money." },
+        { who: "Priya Raman", body: "This is uncomfortably accurate. We're two weeks from a first paying customer and I know the auth layer is thin.\n\nWhat does the review actually cover?" }
+      ],
+      draft: "Priya — five things, in this order: who can call what, what happens when Supabase is slow, what the app does with a failed write, where money or PII is trusted client-side, and what breaks on a cold start.\n\nYou get a ranked list with the one fix that matters first, plus a 30-minute walkthrough. Two working days.\n\nWant to start Monday?" },
+    { id: "v2", from: "Jonas Weber", company: "Ledgerloop", email: "j.weber@ledgerloop.de", intent: "defer", status: "snoozed",
+      when: "3h ago", unread: false,
+      thread: [
+        { who: "You", me: true, body: "Jonas — four weeks past the seed, the hiring plan usually outruns the engineering one." },
+        { who: "Jonas Weber", body: "Right timing but wrong quarter. Ping me in Q2 and we'll talk about the mobile rewrite." }
+      ],
+      draft: "Understood — I'll come back in April. If the rewrite gets pulled forward before then, just say the word.", snooze: "2027-04-01" },
+    { id: "v3", from: "Amelia Frost", company: "Hawthorn Health", email: "a.frost@hawthornhealth.co.uk", intent: "referral", status: "open",
+      when: "1d ago", unread: true,
+      thread: [
+        { who: "You", me: true, body: "Amelia — you're hiring a Head of Engineering twelve days in." },
+        { who: "Amelia Frost", body: "Not my call on vendors — that will be the new Head of Engineering. Copy Tom Aldridge, he's covering it." }
+      ],
+      draft: "Thanks Amelia — I'll take it to Tom and keep you out of the thread." }
+  ],
+  suppressed: [
+    { value: "someone@bramble.studio", reason: "opt-out", source: "inbound", at: "Nov 28" },
+    { value: "kestrelpay.com", reason: "bounce (5.1% domain rate)", source: "sender", at: "Nov 26" }
+  ],
+  signals: [
+    { code: "TECH_STACK", label: "Tech stack", cat: "profile", status: "confirmed", cost: "free", hits: 61 },
+    { code: "HIRING_ROLE", label: "Hiring role", cat: "profile", status: "confirmed", cost: "free", hits: 44 },
+    { code: "FUNDING_ROUND", label: "Funding round", cat: "profile", status: "confirmed", cost: "free", hits: 12 },
+    { code: "NO_SCHEMA_MARKUP", label: "No schema markup", cat: "profile", status: "confirmed", cost: "free", hits: 38 },
+    { code: "BLOG_STALE", label: "Blog stale", cat: "profile", status: "confirmed", cost: "free", hits: 21 },
+    { code: "BLOCKS_AI_CRAWLERS", label: "Blocks AI crawlers", cat: "profile", status: "confirmed", cost: "free", hits: 6 },
+    { code: "AI_BUILT_APP", label: "AI-built app", cat: "profile", status: "confirmed", cost: "free", hits: 17 },
+    { code: "INCUMBENT_AGENCY", label: "Incumbent agency", cat: "profile", status: "confirmed", cost: "free", hits: 9 },
+    { code: "SERP_RANK", label: "SERP rank", cat: "discovery", status: "proposed", cost: "$0.006", hits: 0 },
+    { code: "MAPS_RANK", label: "Maps rank", cat: "discovery", status: "proposed", cost: "$0.002", hits: 0 },
+    { code: "REVIEW_RATING", label: "Review rating", cat: "discovery", status: "proposed", cost: "$0.002", hits: 0 }
+  ],
+  integrations: [
+    { name: "SERPER_API_KEY", label: "Serper — web search", set: true, test: "ok, 42ms", used: "discovery" },
+    { name: "ENRICH_API_KEY", label: "Enrich — people + verification", set: true, test: "ok, 1,240 credits", used: "leads, verify" },
+    { name: "REOON_API_KEY", label: "Reoon — verification fallback", set: true, test: "ok", used: "verify" },
+    { name: "ANTHROPIC_API_KEY", label: "Anthropic — writer + replies", set: false, test: "not set", used: "write, replies" },
+    { name: "DATAFORSEO_B64", label: "DataForSEO — rank signals", set: false, test: "not set", used: "signals (off)" }
+  ],
+  events: [
+    ["18m", "reply", "Priya Raman replied · interested · reply drafted", "needs you"],
+    ["1h", "send", "11 sent from rohit@outworldbuilds.xyz · 0 bounces", ""],
+    ["2h", "enrich", "Northwind Labs · 2 people · 22 credits", ""],
+    ["4h", "score", "18 companies scored · 6 above 75", ""],
+    ["6h", "profile", "197 companies profiled · 3 blocked by robots.txt", ""],
+    ["9h", "discovery", "ICP search · 42 companies kept · 61 listicles dropped", ""]
+  ]
+};
+
+const el = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const toasts = [];
+function toast(msg) {
+  const d = document.createElement("div");
+  d.className = "toast"; d.textContent = msg;
+  el("toast").appendChild(d);
+  setTimeout(() => d.remove(), 2600);
+}
+
+const NAV = [
+  ["today", "Today", "◷"],
+  ["leads", "Leads", "◎"],
+  ["sequences", "Sequences", "≡"],
+  ["outbox", "Outbox", "✉"],
+  ["inbox", "Inbox", "↩"],
+  ["signals", "Signals", "◈"],
+  ["settings", "Settings", "⚙"]
+];
+
+function counts() {
+  const drafts = S.outbox.filter(o => o.status === "draft").length;
+  const need = S.convos.filter(c => c.status === "needs_you").length;
+  return { drafts, need, leads: S.companies.length, seqs: S.templates.length };
+}
+
+function renderNav() {
+  const c = counts();
+  el("nav").innerHTML =
+    `<div class="grp">Workspace</div>` +
+    NAV.slice(0, 6).map(([v, label, ico]) => {
+      const badge = v === "outbox" && c.drafts ? `<span class="count hot">${c.drafts}</span>`
+        : v === "inbox" && c.need ? `<span class="count hot">${c.need}</span>`
+        : v === "leads" ? `<span class="count">${c.leads}</span>` : "";
+      return `<button data-view="${v}" class="${S.view === v ? "active" : ""}"><span class="ico">${ico}</span>${label}${badge}</button>`;
+    }).join("") +
+    `<div class="grp">Config</div>` +
+    `<button data-view="settings" class="${S.view === "settings" ? "active" : ""}"><span class="ico">⚙</span>Settings</button>` +
+    `<button data-view="setup" class="${S.view === "setup" ? "active" : ""}"><span class="ico">✦</span>Setup guide</button>`;
+
+  const mb = S.mailboxes;
+  el("sidefoot").innerHTML =
+    `<div class="row"><span>Mailboxes</span><b>${mb.length}</b></div>` +
+    mb.map(m => `<div class="row"><span><span class="dot ${m.status === "ok" ? "ok" : "warn"}"></span>${esc(m.email.split("@")[0])}@…</span><span>${m.allowance}/${m.cap}</span></div>`).join("") +
+    `<div class="row" style="margin-top:.35rem"><span>Enrich credits</span><b>1,240</b></div>` +
+    `<div class="row"><span>Today's sends</span><b>11 / 22</b></div>`;
+}
+
+function topbar(title, crumb) {
+  el("tb-title").textContent = title;
+  el("tb-crumb").textContent = crumb || "";
+}
+
+/* ============================ today ============================ */
+function checklist() {
+  const items = [
+    { t: "Add your site", d: "We read the site and draft the ICP and offers.", done: S.onboarded, go: "setup" },
+    { t: "Review the ICP", d: "Industries, size, titles, geography and tech triggers.", done: S.onboarded, go: "setup" },
+    { t: "Connect a mailbox", d: "Gmail or Microsoft. Warmup starts on first send.", done: S.mailboxes.length > 0, go: "settings" },
+    { t: "Approve the first sequence", d: `${counts().drafts} drafts waiting in the outbox.`, done: S.outbox.some(o => o.status === "sent"), go: "outbox" }
+  ];
+  return items;
+}
+
+function renderToday() {
+  topbar("Today", "Outworld Concepts");
+  const t = S.templates, sent = 11, replies = 2;
+  const ck = checklist();
+  const doneN = ck.filter(i => i.done).length;
+  return `
+  <div class="grid g4">
+    <div class="stat"><div class="l">Leads</div><div class="v">${S.companies.length}</div><div class="s">${S.companies.reduce((n, c) => n + c.prospects.length, 0)} prospects · 4 verified</div></div>
+    <div class="stat"><div class="l">Sent today</div><div class="v">${sent}</div><div class="s">of 22 allowed across 2 mailboxes</div></div>
+    <div class="stat"><div class="l">Replies</div><div class="v">${replies}</div><div class="s">2 need you · 1 snoozed</div></div>
+    <div class="stat"><div class="l">Awaiting approval</div><div class="v">${counts().drafts}</div><div class="s">3 sequences running</div></div>
+  </div>
+
+  ${S.mailboxes.some(m => !m.dmarc) ? `
+  <div class="banner warn" style="margin-top:1rem">
+    <b>Deliverability blocker.</b> No DMARC record on the sending domains. Gmail and Microsoft will treat first sends with suspicion, and Yahoo requires it.
+    <span class="small">This holds nothing back, but fix it before day 3.</span>
+  </div>` : ""}
+
+  <div class="split" style="margin-top:1rem">
+    <div>
+      <h2 class="sec">Getting started <span class="n">${doneN} of 4</span></h2>
+      <div class="card">
+        ${ck.map(i => `
+          <div class="check ${i.done ? "done" : ""}">
+            <div class="mk">${i.done ? "✓" : ""}</div>
+            <div><div class="t">${esc(i.t)}</div><div class="d">${esc(i.d)}</div></div>
+            ${i.done ? "" : `<button class="btn sm act" data-view="${i.go}">${i.go === "settings" ? "Connect" : "Continue"}</button>`}
+          </div>`).join("")}
+      </div>
+
+      <h2 class="sec">Needs you</h2>
+      <div class="card">
+        ${S.convos.filter(c => c.status === "needs_you").map(c => `
+          <div class="check">
+            <div class="mk">↩</div>
+            <div><div class="t">${esc(c.from)} · ${esc(c.company)}</div><div class="d">${esc(c.intent)} · reply drafted ${esc(c.when)}</div></div>
+            <button class="btn sm act" data-view="inbox" data-convo="${c.id}">Review</button>
+          </div>`).join("")}
+        <div class="check">
+          <div class="mk">✉</div>
+          <div><div class="t">${counts().drafts} drafts ready</div><div class="d">${S.outbox.filter(o => o.status === "draft").length} across 3 sequences · oldest 2 days</div></div>
+          <button class="btn sm act" data-view="outbox">Open outbox</button>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <h2 class="sec">Sequences</h2>
+      <div class="card">
+        ${t.map(x => `
+          <div style="padding:.7rem .85rem;border-bottom:1px solid var(--border)">
+            <div class="rowline spread"><b style="font-size:.85rem">${esc(x.name)}</b><span class="tag ${x.on ? "ok" : ""}">${x.on ? "running" : "paused"}</span></div>
+            <div class="small muted">${x.enrolled} enrolled · ${x.replyRate} reply rate · 3 steps</div>
+          </div>`).join("")}
+        <div style="padding:.6rem .85rem"><button class="btn sm" data-view="sequences">Manage sequences</button></div>
+      </div>
+
+      <h2 class="sec">Recent activity</h2>
+      <div class="card pad">
+        ${S.events.map(([w, k, t, flag]) => `
+          <div class="evt"><time>${esc(w)} ago</time><span>${esc(t)}</span><span class="tag ${flag ? "acc" : ""}">${esc(k)}</span></div>`).join("")}
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ============================ setup / onboarding ============================ */
+function stepper(step) {
+  const names = ["Site", "ICP & offers", "Mailboxes", "Ready"];
+  return `<div class="steps">${names.map((n, i) => `
+    <div class="st ${i === step ? "on" : ""} ${i < step ? "done" : ""}">
+      <span class="num">${i < step ? "✓" : i + 1}</span>${n}
+    </div>${i < names.length - 1 ? `<span class="bar"></span>` : ""}`).join("")}</div>`;
+}
+
+function renderSetup() {
+  topbar("Setup", "Add a site, review the ICP, connect mailboxes");
+  const s = S.setupStep;
+
+  if (S.analysing) {
+    return `<div class="wizard">${stepper(0)}
+      <div class="card hero">
+        <h2>Reading ${esc(S.project.domain)}</h2>
+        <p>Pulling the pages a buyer would read, then deriving the ICP and the offers worth running.</p>
+        <div class="progress"><span style="width:62%"></span></div>
+        <div class="scan" id="scanlines">
+          <div class="line" style="animation-delay:.05s"><span class="tick">✓</span><b>Home, pricing, services, 2 case studies</b></div>
+          <div class="line" style="animation-delay:.35s"><span class="tick">✓</span><b>Positioning:</b> senior-led AI engineering, fixed blocks</div>
+          <div class="line" style="animation-delay:.65s"><span class="tick">✓</span><b>Proof found:</b> 3 case studies, 2 named clients</div>
+          <div class="line" style="animation-delay:.95s"><span class="tick">✓</span><b>Buying triggers:</b> AI-built apps, stalled migrations</div>
+          <div class="line" style="animation-delay:1.25s"><span class="tick">✓</span><b>Drafting ICP and 3 offers…</b></div>
+        </div>
+      </div></div>`;
+  }
+
+  if (s === 0) {
+    return `<div class="wizard">${stepper(0)}
+      <div class="card hero">
+        <h2>Add the site you sell</h2>
+        <p>Barney reads it, works out who buys this and what to say. You review everything before a single email exists.</p>
+        <div class="inputrow">
+          <input id="site-input" placeholder="https://outworldconcepts.com" value="${esc(S.project.domain)}" />
+          <button class="btn primary" data-act="analyse">Analyse site</button>
+        </div>
+        <div class="chips" style="margin-top:.7rem">
+          <span class="tag">no account</span><span class="tag">stays on this machine</span><span class="tag">~20 seconds</span>
+        </div>
+        ${S.onboarded ? `<p class="small" style="margin-top:1rem"><a href="#" data-view="today">Skip to Today →</a></p>` : ""}
+      </div></div>`;
+  }
+
+  if (s === 1) {
+    const icp = S.icp;
+    return `<div class="wizard">${stepper(1)}
+      <div class="banner" style="margin-bottom:1rem">
+        <b>Drafted by Barney from ${esc(S.project.domain)}.</b> Everything below is editable — the ICP drives discovery, the offers drive the copy.
+      </div>
+
+      <h2 class="sec">Your ICP</h2>
+      <div class="card pad">
+        <div class="grid g2">
+          <div class="field"><label>Industries</label><input value="${esc(icp.industries.join(', '))}" /></div>
+          <div class="field"><label>Company size</label><input value="${esc(icp.size)}" /></div>
+          <div class="field"><label>Titles</label><input value="${esc(icp.titles.join(', '))}" /></div>
+          <div class="field"><label>Geography</label><input value="${esc(icp.geo.join(', '))}" /></div>
+          <div class="field"><label>Tech triggers</label><input value="${esc(icp.triggers.join(', '))}" /><span class="hint">Sites running these get the AI-app review offer first.</span></div>
+          <div class="field"><label>Exclude</label><input value="${esc(icp.exclude.join(', '))}" /><span class="hint">Agencies, directories and staffing firms never enter the pipeline.</span></div>
+        </div>
+      </div>
+
+      <h2 class="sec">Offers to run <span class="n">3 suggested · toggle any</span></h2>
+      <div class="grid g2">
+        ${S.offers.map(o => `
+          <div class="offer ${o.on ? "" : "off"}">
+            <div class="rowline spread">
+              <h4>${esc(o.name)}</h4>
+              <label class="switch"><input type="checkbox" data-act="toggle-offer" data-id="${o.id}" ${o.on ? "checked" : ""}><span class="tiny muted">run</span></label>
+            </div>
+            <p class="angle">${esc(o.angle)}</p>
+            <dl>
+              <dt>Trigger</dt><dd>${esc(o.signal)}</dd>
+              <dt>Proof</dt><dd>${esc(o.proof)}</dd>
+              <dt>Ask</dt><dd>${esc(o.cta)}</dd>
+            </dl>
+          </div>`).join("")}
+      </div>
+
+      <div class="rowline" style="margin-top:1.2rem;gap:.5rem">
+        <button class="btn primary" data-act="setup-next">Looks right — connect a mailbox</button>
+        <button class="btn ghost" data-act="back">Back</button>
+      </div></div>`;
+  }
+
+  if (s === 2) {
+    return `<div class="wizard">${stepper(2)}
+      <h2 class="sec">Mailboxes <span class="n">one or many · each gets its own warmup</span></h2>
+      <div class="card">
+        ${S.mailboxes.map(m => `
+          <div class="check done">
+            <div class="mk">✓</div>
+            <div>
+              <div class="t">${esc(m.email)}</div>
+              <div class="d">${esc(m.provider)} · warmup day ${m.warmupDay} · ${m.allowance} of ${m.cap} today · ${m.dmarc ? "DMARC ok" : "no DMARC"}</div>
+            </div>
+            <button class="btn sm act" data-act="test-mailbox" data-id="${m.id}">Test</button>
+          </div>`).join("")}
+        <div class="check">
+          <div class="mk">+</div>
+          <div><div class="t">Add another mailbox</div><div class="d">Gmail app password, Microsoft 365 (OAuth), or any SMTP + IMAP.</div></div>
+          <button class="btn sm act" data-act="add-mailbox">Add mailbox</button>
+        </div>
+      </div>
+
+      <div class="banner" style="margin-top:.9rem">
+        <b>Warmup is automatic.</b> Day 1 sends 5, then +3 a day up to the mailbox cap. Nothing else sends from a new address until it has a week of history.
+      </div>
+
+      <div class="rowline" style="margin-top:1.2rem;gap:.5rem">
+        <button class="btn primary" data-act="finish-setup">Finish setup</button>
+        <button class="btn ghost" data-act="back">Back</button>
+      </div></div>`;
+  }
+
+  return `<div class="wizard">${stepper(3)}
+    <div class="card hero">
+      <h2>Ready.</h2>
+      <p>Barney will discover companies that match the ICP, profile them, find the people, verify the addresses and draft three sequences. Nothing sends until you approve it.</p>
+      <div class="grid g4" style="margin:1rem 0">
+        <div class="stat"><div class="l">Offers</div><div class="v">${S.offers.filter(o => o.on).length}</div><div class="s">selected</div></div>
+        <div class="stat"><div class="l">Mailboxes</div><div class="v">${S.mailboxes.length}</div><div class="s">warming up</div></div>
+        <div class="stat"><div class="l">First send</div><div class="v">Day 1</div><div class="s">5 emails</div></div>
+        <div class="stat"><div class="l">Approval</div><div class="v">On</div><div class="s">nothing sends itself</div></div>
+      </div>
+      <button class="btn primary" data-act="open-today">Open Today</button>
+      <button class="btn ghost" data-act="run-discovery">Run discovery now</button>
+    </div></div>`;
+}
+
+/* ============================ leads ============================ */
+function renderLeads() {
+  topbar("Leads", `${S.companies.length} companies · ${S.companies.reduce((n, c) => n + c.prospects.length, 0)} prospects`);
+  return `
+  <div class="rowline spread" style="margin-bottom:.8rem">
+    <div class="chips">
+      <span class="chip on">All ${S.companies.length}</span>
+      <span class="chip">Score 75+ 3</span>
+      <span class="chip">AI-built 2</span>
+      <span class="chip">Hiring 2</span>
+      <span class="chip">Excluded 1</span>
+    </div>
+    <div class="rowline" style="gap:.4rem">
+      <button class="btn sm" data-act="import-domains">Import domains</button>
+      <button class="btn sm primary" data-act="discover">Run discovery</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <table>
+      <thead><tr>
+        <th style="width:22px"></th><th>Company</th><th>Signals</th><th>Prospects</th><th style="width:120px">Score</th><th></th>
+      </tr></thead>
+      <tbody>
+        ${S.companies.map(c => `
+          <tr data-act="toggle-lead" data-id="${c.id}" style="cursor:pointer">
+            <td class="muted">▸</td>
+            <td><div class="stack"><b>${esc(c.name)}</b><span class="tiny muted">${esc(c.domain)} · ${c.size} employees · ${esc(c.geo)}</span></div></td>
+            <td><div class="chips">${c.signals.slice(0, 2).map(([code]) => `<span class="tag">${esc(code.toLowerCase().replace(/_/g, " "))}</span>`).join("")}</div></td>
+            <td class="small">${c.prospects.length} · ${c.prospects.filter(p => p.status === "verified").length} verified</td>
+            <td><span class="score"><span>${c.score}</span><span class="bar"><span style="width:${c.score}%"></span></span></span></td>
+            <td><button class="btn sm" data-act="noop">Enroll</button></td>
+          </tr>
+          <tr class="lead-detail" data-detail="${c.id}" style="display:none"><td colspan="6">
+            <div class="lead-inner">
+              <div>
+                <div class="tiny muted" style="margin-bottom:.3rem">WHY THIS RANKS ${c.score}</div>
+                <ul class="siglist">
+                  ${c.signals.map(([code, note]) => `<li><span class="c mono">${esc(code)}</span><span>${esc(note)}</span></li>`).join("")}
+                </ul>
+                <div class="tiny muted" style="margin-top:.5rem">Offer picked: <b>${esc(c.signals.some(s => s[0] === "TECH_STACK") ? "C · AI-built app risk review" : "A · React/Next capacity")}</b></div>
+              </div>
+              <div>
+                <div class="tiny muted" style="margin-bottom:.3rem">PEOPLE</div>
+                ${c.prospects.map(p => `
+                  <div class="prospect">
+                    <div style="flex:1"><b>${esc(p.name)}</b> <span class="muted">· ${esc(p.title)}</span><div class="tiny muted">${esc(p.email)}</div></div>
+                    <span class="tag ${p.status === "verified" ? "ok" : "warn"}">${esc(p.status)}</span>
+                  </div>`).join("")}
+                <div class="rowline" style="margin-top:.6rem;gap:.4rem">
+                  <button class="btn sm" data-act="find-more">Find another</button>
+                  <button class="btn sm" data-act="suppress" data-domain="${esc(c.domain)}">Suppress domain</button>
+                </div>
+              </div>
+            </div>
+          </td></tr>`).join("")}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="rowline spread" style="margin-top:1.2rem">
+    <h2 class="sec" style="margin:0">Excluded by the filter <span class="n">${S.excluded.length}</span></h2>
+    <span class="tiny muted">kept out automatically, never emailed</span>
+  </div>
+  <div class="card pad">
+    ${S.excluded.map(e => `<div class="rowline spread small" style="padding:.3rem 0"><span>${esc(e.name)} <span class="muted">· ${esc(e.domain)}</span></span><span class="tag">${esc(e.reason)}</span></div>`).join("")}
+  </div>`;
+}
+
+/* ============================ sequences ============================ */
+let activeTpl = "t3";
+function renderSequences() {
+  topbar("Sequences", `${S.templates.length} templates · 58 enrolled`);
+  const t = S.templates.find(x => x.id === activeTpl) || S.templates[0];
+  return `<div class="split">
+    <div>
+      <h2 class="sec">Templates <span class="n">one per offer</span></h2>
+      ${S.templates.map(x => `
+        <div class="tpl ${x.id === activeTpl ? "on" : ""}" data-act="pick-tpl" data-id="${x.id}">
+          <div class="rowline spread"><span class="nm">${esc(x.name)}</span><span class="tag ${x.on ? "ok" : ""}">${x.on ? "running" : "paused"}</span></div>
+          <div class="mt">${x.enrolled} enrolled · ${x.replyRate} reply · ${x.steps.length} steps</div>
+        </div>`).join("")}
+      <button class="btn sm" data-act="noop">+ New template</button>
+
+      <h2 class="sec">Enrolled</h2>
+      <div class="card pad small">
+        <div class="rowline spread" style="padding:.25rem 0"><span>Northwind Labs · Priya Raman</span><span class="tag">step 1 · draft</span></div>
+        <div class="rowline spread" style="padding:.25rem 0"><span>Hawthorn Health · Amelia Frost</span><span class="tag">step 1 · draft</span></div>
+        <div class="rowline spread" style="padding:.25rem 0"><span>Ledgerloop · Jonas Weber</span><span class="tag ok">replied · defer</span></div>
+        <div class="rowline spread" style="padding:.25rem 0"><span>Fieldnote · Sanne de Vries</span><span class="tag">step 1 · draft</span></div>
+        <div class="tiny muted" style="margin-top:.5rem">+ 54 more</div>
+      </div>
+    </div>
+
+    <div>
+      <div class="rowline spread" style="margin-bottom:.6rem">
+        <h2 class="sec" style="margin:0">${esc(t.name)}</h2>
+        <label class="switch"><input type="checkbox" ${t.on ? "checked" : ""} data-act="toggle-tpl" data-id="${t.id}"><span class="tiny muted">running</span></label>
+      </div>
+      ${t.steps.map((st, i) => `
+        <div class="stepbox">
+          <div class="hd"><span class="tag acc">step ${i + 1}</span><span class="st">${esc(st.delay)}</span>
+            <span class="grow" style="flex:1"></span>
+            <span class="tiny muted">${i === 0 ? "first contact" : "follow-up · no reply only"}</span></div>
+          <input value="${esc(st.subject)}" aria-label="Subject" />
+          <textarea aria-label="Body">${esc(st.body)}</textarea>
+          <div class="rowline" style="margin-top:.35rem;gap:.5rem">
+            <span class="tiny muted">merge tags: {{first_name}} {{company}} · no links</span>
+            <span style="flex:1"></span>
+            <button class="btn sm ghost" data-act="preview-step" data-tpl="${t.id}" data-step="${i}">Preview rendered</button>
+          </div>
+        </div>`).join("")}
+      <div class="rowline" style="gap:.5rem">
+        <button class="btn primary" data-act="enroll">Enroll 6 companies (draft)</button>
+        <button class="btn sm" data-act="noop">Add step</button>
+        <span class="tiny muted">drafts land in the outbox for approval</span>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ============================ outbox ============================ */
+let sel = new Set();
+let previewId = "o1";
+function renderOutbox() {
+  topbar("Outbox", `${S.outbox.filter(o => o.status === "draft").length} awaiting approval`);
+  const drafts = S.outbox.filter(o => o.status !== "sent");
+  const cur = S.outbox.find(o => o.id === previewId) || drafts[0];
+
+  return `
+  <div class="banner" style="margin-bottom:.8rem">
+    <b>Nothing sends without you.</b> Approval is per email. Approving here schedules it inside the send window and the mailbox cap.
+  </div>
+  <div class="split">
+    <div class="card" style="overflow:hidden">
+      <div class="bulkbar">
+        <input type="checkbox" id="selall" ${drafts.length && drafts.every(o => sel.has(o.id)) ? "checked" : ""} />
+        <span>${sel.size ? `${sel.size} selected` : "Select all"}</span>
+        <span style="flex:1"></span>
+        <button class="btn sm" data-act="bulk-reject" ${sel.size ? "" : "disabled"}>Reject</button>
+        <button class="btn sm primary" data-act="bulk-approve" ${sel.size ? "" : "disabled"}>Approve ${sel.size || ""}</button>
+      </div>
+      ${drafts.length ? drafts.map(o => `
+        <div class="ob ${sel.has(o.id) ? "sel" : ""}" data-act="preview" data-id="${o.id}">
+          <input type="checkbox" ${sel.has(o.id) ? "checked" : ""} data-act="sel" data-id="${o.id}" />
+          <div style="min-width:0">
+            <div class="to">${esc(o.to)} <span class="muted small">· ${esc(o.company)}</span></div>
+            <div class="sub">${esc(o.subject)}</div>
+            <div class="hook">${esc(o.hook)}</div>
+          </div>
+          <div class="stack" style="align-items:flex-end;gap:.3rem">
+            <span class="tag ${o.status === "hold" ? "warn" : "acc"}">${o.status === "hold" ? "held" : `step ${o.step}`}</span>
+            <span class="tiny muted">${esc(o.sendAt)}</span>
+          </div>
+        </div>`).join("") : `<div class="empty">Nothing awaiting approval.</div>`}
+    </div>
+
+    <div>
+      ${cur ? `
+        <div class="rowline spread" style="margin-bottom:.5rem">
+          <b class="small">${esc(cur.tpl)} · step ${cur.step}</b>
+          <span class="tag">${esc(cur.sendAt)}</span>
+        </div>
+        <div class="mail">
+          <div class="h">To <b>${esc(cur.email)}</b><br>Subject <b>${esc(cur.subject)}</b></div>
+          <div class="body">${esc(cur.body)}</div>
+          <div class="foot">--
+Not interested? Reply "no thanks" and I won't email again.
+WeWork Chromium, JVLR, Mumbai 400072, India</div>
+        </div>
+        <div class="rowline" style="margin-top:.6rem;gap:.4rem">
+          <span class="tiny muted">hook used:</span><span class="tag acc">${esc(cur.hook)}</span>
+          <span style="flex:1"></span>
+          <button class="btn sm" data-act="edit-draft">Edit</button>
+          <button class="btn sm primary" data-act="approve-one" data-id="${cur.id}">Approve</button>
+        </div>
+        <div class="tiny muted" style="margin-top:.5rem">
+          Rendered with {{first_name}} → ${esc(cur.to.split(" ")[0])}, {{company}} → ${esc(cur.company)}. No links, no images.
+        </div>` : ""}
+
+      <h2 class="sec">Suppressed <span class="n">${S.suppressed.length}</span></h2>
+      <div class="card pad small">
+        ${S.suppressed.map(s => `<div class="rowline spread" style="padding:.25rem 0"><span class="mono">${esc(s.value)}</span><span class="tag">${esc(s.reason)}</span></div>`).join("")}
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ============================ inbox ============================ */
+let activeConvo = "v1";
+function renderInbox() {
+  topbar("Inbox", `${S.convos.length} conversations · 2 need you`);
+  const c = S.convos.find(x => x.id === activeConvo) || S.convos[0];
+  return `<div class="split">
+    <div class="card" style="overflow:hidden">
+      <div class="bulkbar"><span>Needs you</span><span style="flex:1"></span><span class="tag">2</span></div>
+      ${S.convos.map(x => `
+        <div class="ob ${x.id === activeConvo ? "sel" : ""}" data-act="open-convo" data-id="${x.id}" style="grid-template-columns:minmax(0,1fr) auto">
+          <div style="min-width:0">
+            <div class="to">${esc(x.from)} ${x.unread ? `<span class="tag acc">new</span>` : ""}</div>
+            <div class="sub">${esc(x.company)}</div>
+            <div class="hook">${esc(x.intent)} · ${esc(x.when)}</div>
+          </div>
+          <span class="tag ${x.status === "needs_you" ? "acc" : ""}">${esc(x.status.replace("_", " "))}</span>
+        </div>`).join("")}
+    </div>
+
+    <div>
+      <div class="rowline spread" style="margin-bottom:.5rem">
+        <div><b class="small">${esc(c.from)}</b> <span class="muted small">· ${esc(c.company)}</span></div>
+        <div class="chips"><span class="tag">${esc(c.intent)}</span><span class="tag">${esc(c.email)}</span></div>
+      </div>
+      <div class="card">
+        <div class="thread">
+          ${c.thread.map(m => `
+            <div class="msg ${m.me ? "me" : ""}">
+              <div class="who">${esc(m.who)}${m.me ? " · sent" : ""}</div>
+              <div class="body">${esc(m.body)}</div>
+            </div>`).join("")}
+        </div>
+        <div style="padding:0 .9rem .9rem">
+          <div class="draft">
+            <div class="tiny muted" style="margin-bottom:.3rem">DRAFTED REPLY · not sent</div>
+            <div class="body" style="white-space:pre-wrap;font-size:.84rem;line-height:1.5">${esc(c.draft)}</div>
+          </div>
+          <div class="rowline" style="margin-top:.6rem;gap:.4rem">
+            <button class="btn sm primary" data-act="send-reply">Approve &amp; send</button>
+            <button class="btn sm" data-act="edit-reply">Edit</button>
+            ${c.snooze ? `<button class="btn sm" data-act="noop">Snoozed to ${esc(c.snooze)}</button>` : `<button class="btn sm" data-act="snooze">Snooze 90 days</button>`}
+            <span style="flex:1"></span>
+            <button class="btn sm danger" data-act="optout">Opt-out</button>
+          </div>
+          <div class="tiny muted" style="margin-top:.5rem">
+            Opt-out cancels every pending step for ${esc(c.company.split(" ")[0])} and suppresses the domain.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ============================ signals ============================ */
+function renderSignals() {
+  topbar("Signals", `${S.signals.filter(s => s.status === "confirmed").length} confirmed · ${S.signals.filter(s => s.status === "proposed").length} proposed`);
+  const free = S.signals.filter(s => s.cost === "free");
+  const paid = S.signals.filter(s => s.cost !== "free");
+  const row = s => `<tr>
+      <td><span class="mono small">${esc(s.code)}</span><div class="tiny muted">${esc(s.label)}</div></td>
+      <td class="small muted">${esc(s.cat)}</td>
+      <td class="small">${s.cost === "free" ? "free" : esc(s.cost)}</td>
+      <td class="small">${s.hits}</td>
+      <td><span class="tag ${s.status === "confirmed" ? "ok" : ""}">${esc(s.status)}</span></td>
+      <td><button class="btn sm" data-act="toggle-signal" data-code="${esc(s.code)}">${s.status === "confirmed" ? "Unconfirm" : "Confirm"}</button></td>
+    </tr>`;
+  return `
+  <div class="banner" style="margin-bottom:.9rem">
+    <b>One signal per email.</b> The writer picks the highest-ranked confirmed signal that fired and uses it as the hook. Everything else becomes follow-up material.
+  </div>
+  <h2 class="sec">Confirmed by default <span class="n">${free.length} · deterministic, free</span></h2>
+  <div class="card"><table><thead><tr><th>Signal</th><th>Category</th><th>Cost</th><th>Hits</th><th>Status</th><th></th></tr></thead>
+    <tbody>${free.map(row).join("")}</tbody></table></div>
+
+  <h2 class="sec">Paid, off by default <span class="n">${paid.length} · needs a confirmed budget</span></h2>
+  <div class="card"><table><thead><tr><th>Signal</th><th>Category</th><th>Cost</th><th>Hits</th><th>Status</th><th></th></tr></thead>
+    <tbody>${paid.map(row).join("")}</tbody></table></div>
+
+  <div class="card pad" style="margin-top:1rem">
+    <b class="small">How the hook is chosen</b>
+    <div class="small muted" style="margin-top:.3rem">
+      hiring &gt; funding &gt; AI-built app &gt; tech gap &gt; incumbent agency &gt; industry problem.
+      Signals older than 45 days lose half their rank; older than 90 days they are not used as a hook at all.
+    </div>
+  </div>`;
+}
+
+/* ============================ settings ============================ */
+function renderSettings() {
+  topbar("Settings", "Integrations, mailboxes, sending rules");
+  return `
+  <h2 class="sec">Integrations <span class="n">keys stay encrypted on this machine</span></h2>
+  <div class="card">
+    <table><thead><tr><th>Provider</th><th>Used for</th><th>Test</th><th></th></tr></thead>
+      <tbody>${S.integrations.map(i => `<tr>
+        <td><b class="small">${esc(i.label)}</b><div class="mono tiny muted">${esc(i.name)}</div></td>
+        <td class="small muted">${esc(i.used)}</td>
+        <td>${i.set ? `<span class="tag ok">${esc(i.test)}</span>` : `<span class="tag warn">not set</span>`}</td>
+        <td style="text-align:right"><button class="btn sm" data-act="test-key" data-name="${esc(i.name)}">${i.set ? "Re-test" : "Add key"}</button></td>
+      </tr>`).join("")}</tbody></table>
+  </div>
+
+  <h2 class="sec">Mailboxes <span class="n">${S.mailboxes.length} · warmup running</span></h2>
+  <div class="card">
+    <table><thead><tr><th>Sending address</th><th>Provider</th><th>Warmup</th><th>Today</th><th></th></tr></thead>
+      <tbody>${S.mailboxes.map(m => `<tr>
+        <td><b class="small">${esc(m.email)}</b><div class="tiny muted">${esc(S.project.domain)} · SPF ok · ${m.dmarc ? "DMARC ok" : "DMARC missing"}</div></td>
+        <td class="small">${esc(m.provider)}</td>
+        <td><div class="small">day ${m.warmupDay} of 14</div><div class="progress" style="width:90px;margin-top:.25rem"><span style="width:${Math.round(m.warmupDay / 14 * 100)}%;background:var(--accent)"></span></div></td>
+        <td class="small">${m.allowance} / ${m.cap}</td>
+        <td style="text-align:right"><button class="btn sm" data-act="test-mailbox" data-id="${m.id}">Test</button></td>
+      </tr>`).join("")}</tbody></table>
+    <div style="padding:.6rem .8rem"><button class="btn sm" data-act="add-mailbox">+ Add mailbox</button></div>
+  </div>
+
+  <div class="split" style="margin-top:1rem">
+    <div>
+      <h2 class="sec">Sending rules</h2>
+      <div class="card pad">
+        <label class="switch" style="display:flex;margin-bottom:.6rem"><input type="checkbox" checked disabled><span>Require approval before every send</span></label>
+        <label class="switch" style="display:flex;margin-bottom:.6rem"><input type="checkbox"><span>Send to catch-all (risky) addresses</span></label>
+        <label class="switch" style="display:flex;margin-bottom:.6rem"><input type="checkbox" checked><span>Company-wide stop on reply or opt-out</span></label>
+        <div class="grid g2" style="margin-top:.8rem">
+          <div class="field"><label>Daily sends, all mailboxes</label><input value="50" /></div>
+          <div class="field"><label>Per company, per day</label><input value="2" /></div>
+          <div class="field"><label>Bounce kill switch</label><input value="5%" /></div>
+          <div class="field"><label>Quiet hours</label><input value="22:00–07:00 Asia/Kolkata" /></div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <h2 class="sec">Compliance &amp; data</h2>
+      <div class="card pad">
+        <div class="field"><label>Postal address in footer</label><input value="WeWork Chromium, JVLR, Mumbai 400072, India" /></div>
+        <div class="field"><label>Opt-out line</label><input value='Not interested? Reply "no thanks" and I won&#39;t email again.' /></div>
+        <div class="field"><label>Budget: enrich credits per run</label><input value="100" /><span class="hint">Default 100 ≈ 9 domains at ~11 credits each. Hard stop, not a target.</span></div>
+        <div class="rowline" style="gap:.4rem;margin-top:.4rem">
+          <button class="btn sm" data-act="export">Export data</button>
+          <button class="btn sm" data-act="backup">Backup now</button>
+        </div>
+        <div class="tiny muted" style="margin-top:.6rem">Schema v5 · last backup 2 hours ago · 19 tables</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ============================ router ============================ */
+const VIEWS = {
+  today: renderToday, setup: renderSetup, leads: renderLeads, sequences: renderSequences,
+  outbox: renderOutbox, inbox: renderInbox, signals: renderSignals, settings: renderSettings
+};
+function render() {
+  renderNav();
+  el("view").innerHTML = VIEWS[S.view] ? VIEWS[S.view]() : `<div class="empty">Unknown view</div>`;
+  if (S.view === "setup" && S.analysing) {
+    setTimeout(() => { S.analysing = false; S.setupStep = 1; render(); }, 1900);
+  }
+}
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-view],[data-act]");
+  if (!t) return;
+  if (t.dataset.act === "close-modal") return;
+  if (t.dataset.view) { e.preventDefault(); S.view = t.dataset.view; closeModal(); render(); return; }
+  const act = t.dataset.act;
+  const id = t.dataset.id;
+
+  switch (act) {
+    case "analyse": {
+      const v = el("site-input") ? el("site-input").value.trim() : "";
+      if (v) { try { S.project.domain = new URL(v.startsWith("http") ? v : "https://" + v).hostname.replace(/^www\./, ""); } catch {} }
+      el("pj-dom").textContent = S.project.domain;
+      S.analysing = true; S.view = "setup"; S.setupStep = 0; render();
+      toast("Reading the site — ICP and offers will be drafted");
+      break;
+    }
+    case "toggle-offer": {
+      const o = S.offers.find(x => x.id === id); if (o) o.on = !o.on; render(); break;
+    }
+    case "setup-next": S.setupStep = 2; render(); break;
+    case "back": S.setupStep = Math.max(0, S.setupStep - 1); render(); break;
+    case "finish-setup": S.onboarded = true; S.setupStep = 3; render(); toast("Setup complete"); break;
+    case "open-today": S.view = "today"; render(); break;
+    case "run-discovery": toast("Discovery queued — 42 companies kept, 61 listicles dropped"); break;
+    case "add-mailbox": openMailboxModal(); break;
+    case "test-mailbox": toast("SMTP login ok · IMAP login ok (no message sent)"); break;
+    case "toggle-lead": {
+      const row = document.querySelector(`[data-detail="${id}"]`);
+      if (row) row.style.display = row.style.display === "none" ? "" : "none";
+      break;
+    }
+    case "import-domains": openImportModal(); break;
+    case "discover": toast("Discovery running — ICP: SaaS, fintech, healthcare tech · 4 countries"); break;
+    case "find-more": toast("Enrich: 1 more contact found · 11 credits"); break;
+    case "suppress": toast(`Suppressed ${t.dataset.domain} — pending steps cancelled`); break;
+    case "pick-tpl": activeTpl = id; render(); break;
+    case "toggle-tpl": {
+      const x = S.templates.find(y => y.id === id); if (x) x.on = !x.on; render(); break;
+    }
+    case "preview-step": openPreviewModal(t.dataset.tpl, +t.dataset.step); break;
+    case "enroll": toast("6 companies enrolled · 12 drafts created for approval"); break;
+    case "preview": previewId = id; render(); break;
+    case "sel": {
+      e.preventDefault();
+      if (sel.has(id)) sel.delete(id); else sel.add(id);
+      render(); break;
+    }
+    case "bulk-approve": {
+      const n = sel.size;
+      S.outbox = S.outbox.map(o => sel.has(o.id) ? { ...o, status: "approved", sendAt: "today" } : o);
+      sel.clear(); render(); toast(`${n} approved — scheduled inside today's send window`); break;
+    }
+    case "bulk-reject": {
+      const n = sel.size;
+      S.outbox = S.outbox.filter(o => !sel.has(o.id));
+      sel.clear(); render(); toast(`${n} rejected · reason recorded`); break;
+    }
+    case "approve-one": {
+      const o = S.outbox.find(x => x.id === id);
+      if (o) { o.status = "approved"; o.sendAt = "today"; }
+      sel.delete(id); render(); toast("Approved — will send inside the window"); break;
+    }
+    case "edit-draft": toast("Draft editor opens here (mock)"); break;
+    case "open-convo": activeConvo = id; S.view = "inbox"; render(); break;
+    case "send-reply": {
+      const c = S.convos.find(x => x.id === activeConvo);
+      if (c) { c.status = "replied"; c.unread = false; }
+      render(); toast("Reply sent · sequence cancelled for the company"); break;
+    }
+    case "edit-reply": toast("Reply editor opens here (mock)"); break;
+    case "snooze": {
+      const c = S.convos.find(x => x.id === activeConvo);
+      if (c) { c.status = "snoozed"; c.snooze = "2027-03-04"; }
+      render(); toast("Snoozed 90 days — will resurface in Today"); break;
+    }
+    case "optout": {
+      const c = S.convos.find(x => x.id === activeConvo);
+      if (c) { S.suppressed.push({ value: c.email, reason: "opt-out", source: "manual", at: "now" }); c.status = "closed"; }
+      render(); toast("Opt-out recorded · domain suppressed"); break;
+    }
+    case "toggle-signal": {
+      const s = S.signals.find(x => x.code === t.dataset.code);
+      if (s) s.status = s.status === "confirmed" ? "proposed" : "confirmed";
+      render(); break;
+    }
+    case "test-key": toast(`${t.dataset.name}: connection ok`); break;
+    case "export": toast("Export started — CSV of companies, prospects, outbox"); break;
+    case "backup": toast("Backup written to data/backups/v5-20261204.db"); break;
+    case "pause": {
+      S.paused = !S.paused;
+      t.textContent = S.paused ? "Resume" : "Pause all";
+      toast(S.paused ? "All work paused — nothing sends, nothing polls" : "Resumed");
+      break;
+    }
+    case "new-project": openProjectModal(); break;
+    case "noop": toast("Not wired in the mock"); break;
+    default: break;
+  }
+});
+
+/* ============================ modals ============================ */
+function closeModal() { el("modal-root").innerHTML = ""; }
+function modal(html) {
+  el("modal-root").innerHTML = `<div class="modal-bg" data-bg="1"><div class="modal">${html}</div></div>`;
+}
+document.addEventListener("click", (e) => {
+  const bg = e.target.closest("[data-bg]");
+  if (!bg) return;
+  if (e.target === bg) { closeModal(); return; }
+  const t = e.target.closest("[data-act]");
+  if (!t || t.dataset.act !== "close-modal") return;
+  const node = t;
+  if (node.closest(".modal") && node.tagName !== "BUTTON") return;
+  closeModal();
+});
+
+let mbProvider = "gmail";
+function openMailboxModal() {
+  modal(`
+    <h3>Add a mailbox</h3>
+    <div class="sub">One mailbox sends and reads its own replies. Add as many as you like; each warms up separately.</div>
+    <div class="tabs">
+      <button data-act="mb-tab" data-p="gmail" class="${mbProvider === "gmail" ? "on" : ""}">Gmail</button>
+      <button data-act="mb-tab" data-p="m365" class="${mbProvider === "m365" ? "on" : ""}">Microsoft 365</button>
+      <button data-act="mb-tab" data-p="smtp" class="${mbProvider === "smtp" ? "on" : ""}">SMTP + IMAP</button>
+    </div>
+    <div id="mb-body">${mbBody()}</div>
+    <div class="actions">
+      <button class="btn" data-act="close-modal">Cancel</button>
+      <button class="btn primary" data-act="save-mailbox">Test and add</button>
+    </div>`);
+}
+
+function step(n, text) {
+  return `<div class="rowline" style="align-items:flex-start;padding:.22rem 0;font-size:.8rem">
+    <span class="tag acc" style="min-width:1.2rem;text-align:center">${n}</span><span>${text}</span></div>`;
+}
+
+function mbBody() {
+  if (mbProvider === "gmail") return `
+    <div class="field"><label>Gmail address</label><input placeholder="you@yourdomain.com" /></div>
+    <div class="field"><label>App password</label><input type="password" placeholder="16 characters, no spaces" /></div>
+    <div class="card pad small" style="margin:.6rem 0">
+      <b style="font-size:.8rem">How to get the app password</b>
+      ${step(1, "Google Account → <b>Security</b> → turn on <b>2-Step Verification</b> (app passwords do not exist without it).")}
+      ${step(2, "Security → <b>App passwords</b>. Choose <b>Other</b> and name it <code>Barney</code>.")}
+      ${step(3, "Copy the 16-character password. It is shown once.")}
+      ${step(4, "Paste it above. Barney tests SMTP and IMAP, then adds the mailbox.")}
+      <div class="tiny muted" style="margin-top:.35rem">Works with personal Gmail and Google Workspace. No OAuth app needed.</div>
+    </div>
+    <div class="field"><label>Display name</label><input placeholder="Rohit · Outworld Concepts" /></div>`;
+  if (mbProvider === "m365") return `
+    <div class="banner warn small">Microsoft 365 / Exchange Online disables SMTP and IMAP password auth. A work account needs the OAuth consent flow, not an app password.</div>
+    <div class="field"><label>Work email</label><input placeholder="you@yourcompany.com" /></div>
+    <div class="card pad small" style="margin:.6rem 0">
+      <b style="font-size:.8rem">How to connect</b>
+      ${step(1, "Click <b>Connect Microsoft</b> below — a Microsoft sign-in opens in this browser.")}
+      ${step(2, "Sign in with the mailbox account and accept <b>Mail.Send</b> and <b>Mail.Read</b>.")}
+      ${step(3, "If your tenant requires it, an admin approves the app once in Entra → Enterprise applications.")}
+      ${step(4, "Barney stores the refresh token encrypted and starts polling the inbox.")}
+      <div class="tiny muted" style="margin-top:.35rem">Personal outlook.com / hotmail.com also work here. App passwords are not accepted for work accounts.</div>
+    </div>
+    <div class="rowline" style="gap:.4rem"><button class="btn primary" data-act="oauth-microsoft">Connect Microsoft</button><span class="tiny muted">mock — no browser leaves this page</span></div>`;
+  return `
+    <div class="field"><label>Email address</label><input placeholder="you@yourdomain.com" /></div>
+    <div class="field"><label>SMTP host / port</label><input placeholder="smtp.yourdomain.com : 587" /></div>
+    <div class="field"><label>IMAP host / port</label><input placeholder="imap.yourdomain.com : 993" /></div>
+    <div class="field"><label>Username</label><input placeholder="usually the full email address" /></div>
+    <div class="field"><label>Password</label><input type="password" /></div>
+    <div class="field"><label>Display name</label><input placeholder="Rohit · Outworld Concepts" /></div>
+    <div class="tiny muted">Use STARTTLS on 587 or implicit TLS on 465 for SMTP, and 993 for IMAP. Test logs in without sending.</div>`;
+}
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-act]");
+  if (!t) return;
+  if (t.dataset.act === "mb-tab") { mbProvider = t.dataset.p; openMailboxModal(); }
+  if (t.dataset.act === "oauth-microsoft") { toast("Microsoft sign-in would open here (mock)"); }
+});
+
+function openImportModal() {
+  modal(`
+    <h3>Import domains</h3>
+    <div class="sub">One per line, or paste a CSV column. Existing domains are skipped; new ones get profiled immediately.</div>
+    <div class="field"><label>Domains</label>
+      <textarea style="min-height:120px" placeholder="acme.com&#10;northwindlabs.com&#10;ledgerloop.de"></textarea></div>
+    <div class="rowline"><span class="tag">dedupe on domain</span><span class="tag">profile queued</span><span class="tag">no credits until enrich</span></div>
+    <div class="actions">
+      <button class="btn" data-act="close-modal">Cancel</button>
+      <button class="btn primary" data-act="do-import">Import 3 domains</button>
+    </div>`);
+}
+document.addEventListener("click", (e) => {
+  if (e.target.dataset && e.target.dataset.act === "do-import") { closeModal(); toast("3 domains imported · profiling queued"); }
+});
+
+function openPreviewModal(tplId, step) {
+  const t = S.templates.find(x => x.id === tplId);
+  const st = t.steps[step];
+  const body = st.body.replace(/{{first_name}}/g, "Priya").replace(/{{company}}/g, "Northwind Labs");
+  modal(`
+    <h3>${esc(t.name)} · step ${step + 1}</h3>
+    <div class="sub">Rendered for Priya Raman, Northwind Labs. Merge tags resolved, footer appended.</div>
+    <div class="mail">
+      <div class="h">To <b>priya@northwindlabs.com</b><br>Subject <b>${esc(st.subject)}</b></div>
+      <div class="body">${esc(body)}</div>
+      <div class="foot">--
+Not interested? Reply "no thanks" and I won't email again.
+WeWork Chromium, JVLR, Mumbai 400072, India</div>
+    </div>
+    <div class="actions"><button class="btn primary" data-act="close-modal">Close</button></div>`);
+}
+
+function openProjectModal() {
+  modal(`
+    <h3>Add a project</h3>
+    <div class="sub">A project is one site you sell. Its ICP, offers, sequences and mailboxes stay separate.</div>
+    <div class="field"><label>Project name</label><input placeholder="Outworld Concepts" /></div>
+    <div class="field"><label>Site</label><input placeholder="https://example.com" /></div>
+    <div class="field"><label>What you sell, in one line</label><input placeholder="senior AI engineering, fixed scope" /></div>
+    <div class="actions">
+      <button class="btn" data-act="close-modal">Cancel</button>
+      <button class="btn primary" data-act="close-modal">Create and analyse</button>
+    </div>`);
+}
+
+/* ============================ boot ============================ */
+S.view = "setup";
+render();
+</script>
+</body>
+</html>
