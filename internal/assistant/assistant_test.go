@@ -27,7 +27,7 @@ func testAssistant(t *testing.T, turns []llm.Turn) (*Agent, *store.Store) {
 	t.Cleanup(func() { st.Close() })
 	model := &llm.Mock{Turns: turns}
 	svc := service.New(st, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	return New(st, svc, model, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil))), st
+	return New(st, svc, model, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil))), st
 }
 
 func TestAskRunsToolThenAnswers(t *testing.T) {

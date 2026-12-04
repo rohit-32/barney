@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/oc-products/barney/internal/browser"
+	"github.com/oc-products/barney/internal/dataforseo"
 	"github.com/oc-products/barney/internal/llm"
 	"github.com/oc-products/barney/internal/service"
 	"github.com/oc-products/barney/internal/store"
@@ -26,6 +27,12 @@ type Searcher interface {
 	Search(ctx context.Context, query string) ([]string, error)
 }
 
+// RankSearcher is the DataForSEO surface used by the rank tool.
+type RankSearcher interface {
+	Available() bool
+	OrganicSERP(ctx context.Context, keyword, location, language string) ([]dataforseo.SerpResult, error)
+}
+
 // Agent is the assistant runtime.
 type Agent struct {
 	Store   *store.Store
@@ -34,6 +41,7 @@ type Agent struct {
 	Tools   []Tool
 	Browser browser.Renderer
 	Search  Searcher
+	Ranks   RankSearcher
 	Log     *slog.Logger
 	Now     func() time.Time
 }
@@ -77,11 +85,11 @@ type ToolRun struct {
 }
 
 // New builds the assistant and registers its tools.
-func New(st *store.Store, svc *service.Service, model llm.Client, renderer browser.Renderer, search Searcher, log *slog.Logger) *Agent {
+func New(st *store.Store, svc *service.Service, model llm.Client, renderer browser.Renderer, search Searcher, ranks RankSearcher, log *slog.Logger) *Agent {
 	if log == nil {
 		log = slog.Default()
 	}
-	a := &Agent{Store: st, Svc: svc, Model: model, Browser: renderer, Search: search, Log: log, Now: func() time.Time { return time.Now().UTC() }}
+	a := &Agent{Store: st, Svc: svc, Model: model, Browser: renderer, Search: search, Ranks: ranks, Log: log, Now: func() time.Time { return time.Now().UTC() }}
 	a.registerReadTools()
 	a.registerWriteTools()
 	return a

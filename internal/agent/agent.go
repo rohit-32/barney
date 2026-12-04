@@ -11,6 +11,7 @@ import (
 	"github.com/cloudwego/eino/compose"
 
 	"github.com/oc-products/barney/internal/browser"
+	"github.com/oc-products/barney/internal/dataforseo"
 	"github.com/oc-products/barney/internal/enrich"
 	"github.com/oc-products/barney/internal/mail"
 	"github.com/oc-products/barney/internal/store"
@@ -32,6 +33,13 @@ type SearchResult struct {
 	Title   string
 	Link    string
 	Snippet string
+}
+
+// RankSource is the paid SERP/keyword provider (DataForSEO).
+type RankSource interface {
+	Available() bool
+	OrganicSERP(ctx context.Context, keyword, location, language string) ([]dataforseo.SerpResult, error)
+	RankedKeywords(ctx context.Context, domain string, limit int) ([]dataforseo.RankedKeyword, error)
 }
 
 // Searcher is the discovery provider.
@@ -95,6 +103,7 @@ type Agent struct {
 	Mail    Sender
 	Poller  Poller
 	Browser browser.Renderer
+	Ranks   RankSource
 	HTTP    *http.Client
 	Log     *slog.Logger
 	Now     func() time.Time
@@ -105,7 +114,7 @@ type Agent struct {
 
 // New compiles the graph once. Missing providers are allowed: the matching
 // action then records why it cannot run.
-func New(st *store.Store, search Searcher, people PeopleFinder, writer Writer, sender Sender, poller Poller, renderer browser.Renderer, log *slog.Logger) (*Agent, error) {
+func New(st *store.Store, search Searcher, people PeopleFinder, writer Writer, sender Sender, poller Poller, renderer browser.Renderer, ranks RankSource, log *slog.Logger) (*Agent, error) {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -117,6 +126,7 @@ func New(st *store.Store, search Searcher, people PeopleFinder, writer Writer, s
 		Mail:       sender,
 		Poller:     poller,
 		Browser:    renderer,
+		Ranks:      ranks,
 		HTTP:       SafeClient(),
 		Log:        log,
 		Now:        func() time.Time { return time.Now().UTC() },

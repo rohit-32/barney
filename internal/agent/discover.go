@@ -57,6 +57,22 @@ func (a *Agent) discover(ctx context.Context, s *State) (*State, error) {
 			}
 		}
 	}
+	// Paid SERP signal: when DataForSEO is configured, add the top domains for
+	// the ICP's first industry query. Failures never block discovery.
+	if a.Ranks != nil && a.Ranks.Available() {
+		keyword := "best " + strings.ToLower(strings.TrimSpace(icp.Industries[0])) + " software"
+		if results, err := a.Ranks.OrganicSERP(ctx, keyword, "", ""); err == nil {
+			for _, r := range results {
+				d, ok := domain.NormalizeDomain(r.URL)
+				if !ok || exclusionReason(r.Title, d, excludeWords) != "" {
+					continue
+				}
+				if _, created, err := a.Store.UpsertCompany(ctx, d, cleanTitle(r.Title), "new"); err == nil && created {
+					kept++
+				}
+			}
+		}
+	}
 	a.Store.SetSetting(ctx, "last_discover", a.now().Format("2006-01-02T15:04:05Z07:00"))
 	a.Store.RetireJobs(ctx, "discover")
 	a.Store.AddUsage(ctx, "serper", "", 0, 0, 0)

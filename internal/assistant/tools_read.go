@@ -38,6 +38,16 @@ func (a *Agent) registerReadTools() {
 			Run:      a.toolSearch,
 		},
 		Tool{
+			Name:        "serp_rank",
+			Description: "Paid Google SERP lookup (DataForSEO) for a keyword. Returns the ranking domains.",
+			Schema: object(map[string]any{
+				"keyword":  map[string]any{"type": "string"},
+				"location": map[string]any{"type": "string", "description": "country name, default United States"},
+			}, "keyword"),
+			ReadOnly: true,
+			Run:      a.toolSerpRank,
+		},
+		Tool{
 			Name:        "list_companies",
 			Description: "List discovered companies with score, signals and prospect counts.",
 			Schema:      object(nil),
@@ -118,6 +128,25 @@ func (a *Agent) toolSearch(ctx context.Context, _ ToolContext, input json.RawMes
 	}
 	raw, _ := json.Marshal(results)
 	return ToolResult{Content: string(raw), Chips: []string{fmt.Sprintf("%d results", len(results))}}, nil
+}
+
+func (a *Agent) toolSerpRank(ctx context.Context, _ ToolContext, input json.RawMessage) (ToolResult, error) {
+	var in struct {
+		Keyword  string `json:"keyword"`
+		Location string `json:"location"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil || strings.TrimSpace(in.Keyword) == "" {
+		return ToolResult{}, fmt.Errorf("keyword required")
+	}
+	if a.Ranks == nil || !a.Ranks.Available() {
+		return ToolResult{}, fmt.Errorf("DataForSEO is not configured")
+	}
+	results, err := a.Ranks.OrganicSERP(ctx, in.Keyword, in.Location, "")
+	if err != nil {
+		return ToolResult{}, err
+	}
+	raw, _ := json.Marshal(results)
+	return ToolResult{Content: string(raw), Chips: []string{fmt.Sprintf("%d ranked", len(results))}}, nil
 }
 
 func (a *Agent) toolListCompanies(ctx context.Context, _ ToolContext, _ json.RawMessage) (ToolResult, error) {

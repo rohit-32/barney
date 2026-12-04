@@ -61,9 +61,9 @@ func (a *Agent) registerWriteTools() {
 			Name:        "update_sequence",
 			Description: "Rewrite a sequence's name, steps or running state.",
 			Schema: object(map[string]any{
-				"id":    map[string]any{"type": "string"},
-				"name":  map[string]any{"type": "string"},
-				"on":    map[string]any{"type": "boolean"},
+				"id":   map[string]any{"type": "string"},
+				"name": map[string]any{"type": "string"},
+				"on":   map[string]any{"type": "boolean"},
 				"steps": arraySchema(map[string]any{
 					"subject": map[string]any{"type": "string"},
 					"body":    map[string]any{"type": "string"},
@@ -191,8 +191,8 @@ func (a *Agent) toolSetOffers(ctx context.Context, tc ToolContext, input json.Ra
 
 func (a *Agent) toolCreateSequence(ctx context.Context, tc ToolContext, input json.RawMessage) (ToolResult, error) {
 	var in struct {
-		Name  string              `json:"name"`
-		Offer string              `json:"offer"`
+		Name  string               `json:"name"`
+		Offer string               `json:"offer"`
 		Steps []store.TemplateStep `json:"steps"`
 	}
 	if err := json.Unmarshal(input, &in); err != nil {

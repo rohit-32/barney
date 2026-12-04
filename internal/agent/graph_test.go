@@ -38,7 +38,7 @@ func TestDiscoverNodeWithFakeSearch(t *testing.T) {
 		{Title: "Bramble Creative Agency", Link: "https://bramble.studio"},
 		{Title: "LinkedIn directory", Link: "https://linkedin.com/company/acme"},
 	}}
-	a, err := New(st, search, nil, NewWriter(nil), nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	a, err := New(st, search, nil, NewWriter(nil), nil, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

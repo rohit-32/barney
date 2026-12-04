@@ -19,6 +19,7 @@ import (
 	"github.com/oc-products/barney/internal/assistant"
 	"github.com/oc-products/barney/internal/browser"
 	"github.com/oc-products/barney/internal/config"
+	"github.com/oc-products/barney/internal/dataforseo"
 	"github.com/oc-products/barney/internal/enrich"
 	"github.com/oc-products/barney/internal/llm"
 	"github.com/oc-products/barney/internal/mail"
@@ -111,6 +112,10 @@ func main() {
 		enrichClient = enrich.New(env("ENRICH_BASE_URL"), enrichKey, 100)
 	}
 	renderer := browser.New(browser.ConfigFromEnv(), agent.SafeClient())
+	var ranks *dataforseo.Client
+	if c := dataforseo.New(st.EnvOrSecret(ctx, "DATAFORSEO_LOGIN"), st.EnvOrSecret(ctx, "DATAFORSEO_PASSWORD"), 1.0); c != nil {
+		ranks = c
+	}
 	svc := service.New(st, model, log)
 	mailSvc := mail.NewService(st, log)
 	ag, err := agent.New(
@@ -121,6 +126,7 @@ func main() {
 		mailSvc,
 		mailSvc,
 		renderer,
+		ranks,
 		log,
 	)
 	if err != nil {
@@ -166,7 +172,7 @@ func main() {
 		return
 	}
 
-	chat := assistant.New(st, svc, model, renderer, serperResults(st, ctx), log)
+	chat := assistant.New(st, svc, model, renderer, serperResults(st, ctx), ranks, log)
 	srv, handler := api.New(log, st, svc, ag, mailSvc, model, enrichClient, trigger)
 	handler.BrowserName = renderer.Name()
 	handler.Assistant = chat

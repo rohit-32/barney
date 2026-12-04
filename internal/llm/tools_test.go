@@ -71,4 +71,4 @@ func TestSupportsTools(t *testing.T) {
 type plainOnly struct{}
 
 func (plainOnly) Complete(context.Context, string, string) (string, error) { return "", nil }
-func (plainOnly) Name() string                                            { return "plain" }
+func (plainOnly) Name() string                                             { return "plain" }

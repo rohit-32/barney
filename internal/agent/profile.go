@@ -50,6 +50,13 @@ func (a *Agent) profile(ctx context.Context, s *State) (*State, error) {
 		if robots, _, err := a.Fetch(ctx, "https://"+c.Domain+"/robots.txt"); err == nil && blocksAICrawlers(robots) {
 			_ = a.Store.AddObservation(ctx, c.ID, "BLOCKS_AI_CRAWLERS", "robots.txt disallows GPTBot", "robots.txt", 0.9)
 		}
+		if a.Ranks != nil && a.Ranks.Available() {
+			if kws, err := a.Ranks.RankedKeywords(ctx, c.Domain, 20); err == nil && len(kws) > 0 {
+				top := kws[0]
+				_ = a.Store.AddObservation(ctx, c.ID, "SERP_RANK",
+					fmt.Sprintf("ranks #%d for %q", top.Position, top.Keyword), "dataforseo labs", 0.7)
+			}
+		}
 		profiled++
 	}
 	a.logEvent(ctx, "profile", fmt.Sprintf("%d companies profiled", profiled), false)
