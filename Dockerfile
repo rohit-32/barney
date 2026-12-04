@@ -14,7 +14,13 @@ COPY . .
 COPY --from=ui /ui/dist ./web/dist
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/barneyd ./cmd/barneyd
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM debian:bookworm-slim AS runtime
+# Chrome lets the profiler and the assistant read JS-built sites. Set
+# BARNEY_CDP_URL to use an external browser instead and keep the image small.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      chromium ca-certificates fonts-liberation \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd -r -u 65532 -m barney
 WORKDIR /app
 COPY --from=build /out/barneyd /usr/local/bin/barneyd
 VOLUME ["/data"]

@@ -1,0 +1,10 @@
+# One service by default: the binary embeds the dashboard and ships Chrome.
+# To keep the image small instead, delete the chromium package from the
+# Dockerfile and point BARNEY_CDP_URL at the sidecar below.
+services:
+  barney:
+    build: .
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: ["./data:/data"]
+    env_file: [.env]
+    restart: unless-stopped

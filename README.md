@@ -9,6 +9,9 @@ Self-hosted cold-outreach engine. One Go binary:
 - **SQLite** (`modernc.org/sqlite`, CGO off) for state
 - The dashboard is a **React + TanStack Query** app in `web/`, built by Vite
   and embedded in the binary. Echo serves it at `/`; no runtime Node.
+- **Assistant** dock on every screen: a separate chat agent that researches
+  sites (headless Chrome), edits the ICP and offers, writes sequences and opens
+  forms. It can never send, approve or see a password.
 
 The full build contract lives in `PROMPT.md` (local, untracked). `docs/*.html` are
 design references only (mock, tracker, flow diagram); they are not served.
@@ -35,13 +38,20 @@ Modes: `MODE=all` (default), `api`, `worker`. Data lives in
 
 | Key | Unlocks |
 |---|---|
-| `SERPER_API_KEY` | discovery |
+| `SERPER_API_KEY` | discovery, chat research |
 | `ENRICH_API_KEY` | people search + verification |
-| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | writer + reply drafts |
+| `DATAFORSEO_LOGIN` / `DATAFORSEO_PASSWORD` | SERP rank signals, chat research |
+| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | writer, replies, **assistant** |
 | `SMTP_*` / `IMAP_*` | sending and polling |
+| `BARNEY_CHROME` / `BARNEY_CDP_URL` | which browser renders sites |
 
 Keys may also be entered in Settings and are stored AES-GCM encrypted. No key
-is required to boot; the wizard and dashboard work without one.
+is required to boot; the wizard and dashboard work without one. The assistant
+needs a tool-capable model key (Anthropic or OpenAI); without one the dock
+explains what to add.
+
+Set `BARNEY_MOCK_MODEL=1` to give the assistant a scripted model and exercise
+the tool loop without a provider.
 
 ## Status
 
