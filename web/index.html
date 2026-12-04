@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Barney — Interactive Mock</title>
+<title>Barney 2</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -263,7 +263,7 @@
       <h1 id="tb-title">Today</h1>
       <span class="crumb" id="tb-crumb"></span>
       <div class="grow"></div>
-      <span class="mockflag">Interactive mock</span>
+      <a class="mockflag" href="/tracker.html" style="text-decoration:none">build progress</a>
       <button class="btn sm" data-act="pause">Pause all</button>
       <button class="btn sm" data-view="settings">Settings</button>
     </div>
@@ -472,7 +472,8 @@ function renderNav() {
     `<div class="row"><span>Mailboxes</span><b>${mb.length}</b></div>` +
     mb.map(m => `<div class="row"><span><span class="dot ${m.status === "ok" ? "ok" : "warn"}"></span>${esc(m.email.split("@")[0])}@…</span><span>${m.allowance}/${m.cap}</span></div>`).join("") +
     `<div class="row" style="margin-top:.35rem"><span>Enrich credits</span><b>1,240</b></div>` +
-    `<div class="row"><span>Today's sends</span><b>11 / 22</b></div>`;
+    `<div class="row"><span>Today's sends</span><b>11 / 22</b></div>
+    <div class="row" style="margin-top:.4rem"><a href="/tracker.html">Build progress →</a></div>`;
 }
 
 function topbar(title, crumb) {
