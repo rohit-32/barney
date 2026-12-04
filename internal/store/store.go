@@ -278,23 +278,23 @@ func defaultSending() Sending {
 // invents companies, prospects or sequences.
 func (s *Store) seed(ctx context.Context) error {
 	now := stamp(s.now())
-	if err := s.SetSetting(ctx, "sending", defaultSending()); err != nil {
-		return err
+	// Seed only missing keys. Overwriting here would wipe the operator's ICP,
+	// offers and wizard position on every restart.
+	defaults := []struct {
+		key   string
+		value any
+	}{
+		{"sending", defaultSending()},
+		{"icp", ICP{Industries: []string{}, Titles: []string{}, Geo: []string{}, Triggers: []string{}, Exclude: []string{}}},
+		{"offers", []Offer{}},
+		{"setup", Setup{}},
+		{"usage", Usage{}},
+		{"signals", map[string]string{}},
 	}
-	if err := s.SetSetting(ctx, "icp", ICP{Industries: []string{}, Titles: []string{}, Geo: []string{}, Triggers: []string{}, Exclude: []string{}}); err != nil {
-		return err
-	}
-	if err := s.SetSetting(ctx, "offers", []Offer{}); err != nil {
-		return err
-	}
-	if err := s.SetSetting(ctx, "setup", Setup{}); err != nil {
-		return err
-	}
-	if err := s.SetSetting(ctx, "usage", Usage{}); err != nil {
-		return err
-	}
-	if err := s.SetSetting(ctx, "signals", map[string]string{}); err != nil {
-		return err
+	for _, item := range defaults {
+		if err := s.seedSetting(ctx, item.key, item.value); err != nil {
+			return err
+		}
 	}
 	var n int
 	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects`).Scan(&n); err != nil {
@@ -306,6 +306,17 @@ func (s *Store) seed(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+func (s *Store) seedSetting(ctx context.Context, key string, value any) error {
+	var exists int
+	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM settings WHERE key = ?`, key).Scan(&exists); err != nil {
+		return err
+	}
+	if exists > 0 {
+		return nil
+	}
+	return s.SetSetting(ctx, key, value)
 }
 
 // ---------------------------------------------------------------- secrets

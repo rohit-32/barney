@@ -123,6 +123,40 @@ func TestSecretsEncryptedAndJobConflict(t *testing.T) {
 	}
 }
 
+func TestSeedDoesNotOverwriteSettings(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "seed.db")
+	key := make([]byte, 32)
+	st, err := Open(ctx, path, key, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(ctx, "icp", ICP{Industries: []string{"SaaS"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(ctx, "setup", Setup{Step: 2, Completed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st2, err := Open(ctx, path, key, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st2.Close()
+	var icp ICP
+	var setup Setup
+	_ = st2.GetSetting(ctx, "icp", &icp)
+	_ = st2.GetSetting(ctx, "setup", &setup)
+	if len(icp.Industries) != 1 || icp.Industries[0] != "SaaS" {
+		t.Fatalf("ICP was overwritten on reopen: %+v", icp)
+	}
+	if setup.Step != 2 || !setup.Completed {
+		t.Fatalf("setup was overwritten on reopen: %+v", setup)
+	}
+}
+
 func TestEmptyStateShape(t *testing.T) {
 	ctx := context.Background()
 	st := testStore(t)
