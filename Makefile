@@ -3,8 +3,8 @@ BARNEY_DB ?= data/barney.db
 
 .PHONY: build test run commit checkpoint clean
 
-# One static binary. The dashboard and tracker are embedded; there is no
-# frontend build step.
+# One static binary. The dashboard and tracker are static files in docs/;
+# there is no frontend build step.
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/barneyd ./cmd/barneyd
 

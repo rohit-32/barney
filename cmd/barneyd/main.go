@@ -7,12 +7,20 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
+	"sync"
 	"syscall"
+	"time"
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/oc-products/barney/internal/agent"
 	"github.com/oc-products/barney/internal/api"
 	"github.com/oc-products/barney/internal/config"
+	"github.com/oc-products/barney/internal/enrich"
+	"github.com/oc-products/barney/internal/llm"
+	"github.com/oc-products/barney/internal/mail"
+	"github.com/oc-products/barney/internal/store"
 )
 
 var (
@@ -20,6 +28,47 @@ var (
 	commit  = "none"
 	date    = "unknown"
 )
+
+func env(key string) string { return strings.TrimSpace(os.Getenv(key)) }
+
+// modelClient prefers an explicit provider, then whichever key is present in
+// the environment or the encrypted store. No key means nil, and the writer
+// uses its deterministic fallback.
+func modelClient(ctx context.Context, st *store.Store) llm.Client {
+	get := func(name string) string { return st.EnvOrSecret(ctx, name) }
+	provider := strings.ToLower(env("LLM_PROVIDER"))
+	key := env("LLM_API_KEY")
+	if key == "" {
+		switch provider {
+		case "openai":
+			key = get("OPENAI_API_KEY")
+		case "commandcode":
+			key = get("COMMANDCODE_API_KEY")
+		case "anthropic":
+			key = get("ANTHROPIC_API_KEY")
+		default:
+			switch {
+			case get("ANTHROPIC_API_KEY") != "":
+				provider, key = "anthropic", get("ANTHROPIC_API_KEY")
+			case get("OPENAI_API_KEY") != "":
+				provider, key = "openai", get("OPENAI_API_KEY")
+			case get("COMMANDCODE_API_KEY") != "":
+				provider, key = "commandcode", get("COMMANDCODE_API_KEY")
+			}
+		}
+	}
+	return llm.New(provider, key, env("LLM_MODEL"), env("LLM_BASE_URL"), nil)
+}
+
+func heartbeat() time.Duration {
+	minutes := 15
+	if raw := env("HEARTBEAT_MINUTES"); raw != "" {
+		if parsed, err := time.ParseDuration(raw + "m"); err == nil && parsed > 0 {
+			minutes = int(parsed.Minutes())
+		}
+	}
+	return time.Duration(minutes) * time.Minute
+}
 
 func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
@@ -40,18 +89,81 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	switch cfg.Mode {
-	case "worker":
-		log.Info("worker mode is not implemented yet")
-		<-ctx.Done()
-	default:
-		// The database-backed engine arrives in phase 1; the surface still
-		// boots so the UI and tracker are reviewable.
-		srv := api.New(log)
-		log.Info("api listening", "addr", cfg.BindAddr)
-		if err := (echo.StartConfig{Address: cfg.BindAddr, HideBanner: true}).Start(ctx, srv); err != nil {
-			log.Error("api stopped", "error", err)
-			os.Exit(1)
+	key, err := cfg.MasterKey()
+	if err != nil {
+		log.Error("master key", "error", err)
+		os.Exit(1)
+	}
+	st, err := store.Open(ctx, cfg.DBPath, key, log)
+	if err != nil {
+		log.Error("open database", "error", err)
+		os.Exit(1)
+	}
+	defer st.Close()
+
+	model := modelClient(ctx, st)
+	enrichKey := st.EnvOrSecret(ctx, "ENRICH_API_KEY")
+	var enrichClient *enrich.Client
+	if enrichKey != "" {
+		enrichClient = enrich.New(env("ENRICH_BASE_URL"), enrichKey, 100)
+	}
+	mailSvc := mail.NewService(st, log)
+	ag, err := agent.New(
+		st,
+		agent.NewSerper(st.EnvOrSecret(ctx, "SERPER_API_KEY")),
+		enrichClient,
+		agent.NewWriter(model),
+		mailSvc,
+		mailSvc,
+		log,
+	)
+	if err != nil {
+		log.Error("agent", "error", err)
+		os.Exit(1)
+	}
+
+	// One run at a time: the heartbeat and the dashboard's manual triggers
+	// share the same graph and SQLite writer.
+	var runMu sync.Mutex
+	run := func() {
+		runMu.Lock()
+		defer runMu.Unlock()
+		state, err := ag.Run(ctx)
+		if err != nil {
+			log.Warn("agent run", "error", err)
+			return
 		}
+		if state != nil && !state.Paused {
+			log.Info("agent run", "action", state.Action, "reason", state.Reason)
+		}
+	}
+	trigger := func() { go run() }
+
+	if cfg.Mode == "worker" || cfg.Mode == "all" {
+		go func() {
+			ticker := time.NewTicker(heartbeat())
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					run()
+				}
+			}
+		}()
+	}
+
+	if cfg.Mode == "worker" {
+		log.Info("worker running", "heartbeat", heartbeat())
+		<-ctx.Done()
+		return
+	}
+
+	srv := api.New(log, st, ag, mailSvc, model, enrichClient, trigger)
+	log.Info("api listening", "addr", cfg.BindAddr)
+	if err := (echo.StartConfig{Address: cfg.BindAddr, HideBanner: true}).Start(ctx, srv); err != nil {
+		log.Error("api stopped", "error", err)
+		os.Exit(1)
 	}
 }
