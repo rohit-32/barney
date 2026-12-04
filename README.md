@@ -41,7 +41,7 @@ Modes: `MODE=all` (default), `api`, `worker`. Data lives in
 | `SERPER_API_KEY` | discovery, chat research |
 | `ENRICH_API_KEY` | people search + verification |
 | `DATAFORSEO_LOGIN` / `DATAFORSEO_PASSWORD` | SERP rank signals, chat research |
-| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | writer, replies, **assistant** |
+| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `COMMANDCODE_API_KEY` | writer, replies, **assistant** |
 | `SMTP_*` / `IMAP_*` | sending and polling |
 | `BARNEY_CHROME` / `BARNEY_CDP_URL` | which browser renders sites |
 

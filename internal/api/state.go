@@ -399,9 +399,9 @@ var integrationCatalog = []struct {
 }{
 	{"SERPER_API_KEY", "Serper — web search", "discovery", "SERPER_API_KEY"},
 	{"ENRICH_API_KEY", "Enrich — people + verification", "leads, verify", "ENRICH_API_KEY"},
-	{"ANTHROPIC_API_KEY", "Anthropic — writer + replies", "write, replies", "ANTHROPIC_API_KEY"},
-	{"OPENAI_API_KEY", "OpenAI — writer + replies", "write, replies", "OPENAI_API_KEY"},
-	{"COMMANDCODE_API_KEY", "CommandCode — writer", "write", "COMMANDCODE_API_KEY"},
+	{"ANTHROPIC_API_KEY", "Anthropic — writer + replies + assistant", "write, replies, chat", "ANTHROPIC_API_KEY"},
+	{"OPENAI_API_KEY", "OpenAI — writer + replies + assistant", "write, replies, chat", "OPENAI_API_KEY"},
+	{"COMMANDCODE_API_KEY", "CommandCode — writer + replies + assistant", "write, replies, chat", "COMMANDCODE_API_KEY"},
 }
 
 func (s *Server) integrations(ctx context.Context) []uiIntegration {
