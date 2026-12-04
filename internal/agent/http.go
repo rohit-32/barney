@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/oc-products/barney/internal/browser"
 )
 
 // SafeClient refuses connection to loopback, private, link-local and metadata
@@ -109,7 +111,15 @@ func FetchPublic(ctx context.Context, client *http.Client, raw string) (string, 
 	return string(body), res.Request.URL.String(), nil
 }
 
-// Fetch retrieves a page using the agent's safe client.
+// Fetch retrieves a page. It uses the browser when one is configured, so
+// JS-built sites are profiled from their rendered DOM; otherwise it falls back
+// to the SSRF-guarded HTTP client.
 func (a *Agent) Fetch(ctx context.Context, raw string) (string, string, error) {
+	if a.Browser != nil && a.Browser.Available() {
+		page, err := a.Browser.Render(ctx, raw, browser.Options{Timeout: 20 * time.Second})
+		if err == nil && page.HTML != "" {
+			return page.HTML, page.URL, nil
+		}
+	}
 	return FetchPublic(ctx, a.HTTP, raw)
 }

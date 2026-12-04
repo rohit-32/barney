@@ -36,6 +36,16 @@ type uiState struct {
 	Replies      int             `json:"replies"`
 	NeedsYou     int             `json:"needsYou"`
 	Sending      store.Sending   `json:"sending"`
+	Capabilities uiCapabilities  `json:"capabilities"`
+}
+
+type uiCapabilities struct {
+	Browser     string `json:"browser"`
+	Serper      bool   `json:"serper"`
+	Enrich      bool   `json:"enrich"`
+	DataForSEO  bool   `json:"dataforseo"`
+	LLM         string `json:"llm"`
+	ChatEnabled bool   `json:"chat"`
 }
 
 type uiProject struct {
@@ -309,6 +319,7 @@ func (s *Server) buildState(ctx context.Context) (uiState, error) {
 
 	st.Signals = s.signals(ctx)
 	st.Integrations = s.integrations(ctx)
+	st.Capabilities = s.capabilities(ctx)
 
 	events, _ := s.Store.RecentEvents(ctx, 12)
 	for _, e := range events {
@@ -411,6 +422,30 @@ func (s *Server) integrations(ctx context.Context) []uiIntegration {
 		out = append(out, uiIntegration{Name: i.Name, Label: i.Label, Set: set, Test: test, Used: i.Used})
 	}
 	return out
+}
+
+// capabilities tells the dashboard which research tools are usable, so the
+// chat can offer them instead of failing a turn.
+func (s *Server) capabilities(ctx context.Context) uiCapabilities {
+	secrets := s.Store.SecretNames(ctx)
+	has := func(name, env string) bool { return secrets[name] || s.env(env) != "" }
+	caps := uiCapabilities{
+		Browser: firstNonEmpty(s.BrowserName, "http"),
+		Serper:  has("SERPER_API_KEY", "SERPER_API_KEY"),
+		Enrich:  has("ENRICH_API_KEY", "ENRICH_API_KEY"),
+		DataForSEO: has("DATAFORSEO_LOGIN", "DATAFORSEO_LOGIN") &&
+			has("DATAFORSEO_PASSWORD", "DATAFORSEO_PASSWORD"),
+	}
+	switch {
+	case has("ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"):
+		caps.LLM = "anthropic"
+	case has("OPENAI_API_KEY", "OPENAI_API_KEY"):
+		caps.LLM = "openai"
+	case has("COMMANDCODE_API_KEY", "COMMANDCODE_API_KEY"):
+		caps.LLM = "commandcode"
+	}
+	caps.ChatEnabled = caps.LLM != ""
+	return caps
 }
 
 func providerLabel(p string) string {

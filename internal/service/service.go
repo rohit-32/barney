@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/oc-products/barney/internal/agent"
+	"github.com/oc-products/barney/internal/browser"
 	"github.com/oc-products/barney/internal/domain"
 	"github.com/oc-products/barney/internal/llm"
 	"github.com/oc-products/barney/internal/store"
@@ -25,6 +26,7 @@ type Service struct {
 	Store   *store.Store
 	LLM     llm.Client
 	HTTP    *http.Client
+	Browser browser.Renderer
 	Log     *slog.Logger
 	Trigger func()
 	Now     func() time.Time
@@ -36,11 +38,12 @@ func New(st *store.Store, model llm.Client, log *slog.Logger) *Service {
 		log = slog.Default()
 	}
 	return &Service{
-		Store: st,
-		LLM:   model,
-		HTTP:  agent.SafeClient(),
-		Log:   log,
-		Now:   func() time.Time { return time.Now().UTC() },
+		Store:   st,
+		LLM:     model,
+		HTTP:    agent.SafeClient(),
+		Browser: browser.New(browser.ConfigFromEnv(), agent.SafeClient()),
+		Log:     log,
+		Now:     func() time.Time { return time.Now().UTC() },
 	}
 }
 
@@ -70,8 +73,15 @@ func (s *Service) AnalyseSite(ctx context.Context, rawDomain string, dryRun bool
 		return DraftSite{}, fmt.Errorf("not a usable domain: %q", rawDomain)
 	}
 	html := ""
-	if page, _, err := agent.FetchPublic(ctx, s.HTTP, "https://"+d); err == nil {
-		html = page
+	if s.Browser != nil && s.Browser.Available() {
+		if page, err := s.Browser.Render(ctx, "https://"+d, browser.Options{Timeout: 25 * time.Second}); err == nil {
+			html = page.HTML
+		}
+	}
+	if html == "" {
+		if page, _, err := agent.FetchPublic(ctx, s.HTTP, "https://"+d); err == nil {
+			html = page
+		}
 	}
 	facts := agent.SiteFactsFromHTML(html)
 	draft := s.deterministicDraft(d, facts)

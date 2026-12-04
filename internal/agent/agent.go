@@ -10,6 +10,7 @@ import (
 
 	"github.com/cloudwego/eino/compose"
 
+	"github.com/oc-products/barney/internal/browser"
 	"github.com/oc-products/barney/internal/enrich"
 	"github.com/oc-products/barney/internal/mail"
 	"github.com/oc-products/barney/internal/store"
@@ -87,15 +88,16 @@ type State struct {
 
 // Agent wires the graph to real or fake clients.
 type Agent struct {
-	Store  *store.Store
-	Search Searcher
-	People PeopleFinder
-	Writer Writer
-	Mail   Sender
-	Poller Poller
-	HTTP   *http.Client
-	Log    *slog.Logger
-	Now    func() time.Time
+	Store   *store.Store
+	Search  Searcher
+	People  PeopleFinder
+	Writer  Writer
+	Mail    Sender
+	Poller  Poller
+	Browser browser.Renderer
+	HTTP    *http.Client
+	Log     *slog.Logger
+	Now     func() time.Time
 
 	MaxCredits int // per run, from sending.max_credits
 	runnable   compose.Runnable[*State, *State]
@@ -103,7 +105,7 @@ type Agent struct {
 
 // New compiles the graph once. Missing providers are allowed: the matching
 // action then records why it cannot run.
-func New(st *store.Store, search Searcher, people PeopleFinder, writer Writer, sender Sender, poller Poller, log *slog.Logger) (*Agent, error) {
+func New(st *store.Store, search Searcher, people PeopleFinder, writer Writer, sender Sender, poller Poller, renderer browser.Renderer, log *slog.Logger) (*Agent, error) {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -114,6 +116,7 @@ func New(st *store.Store, search Searcher, people PeopleFinder, writer Writer, s
 		Writer:     writer,
 		Mail:       sender,
 		Poller:     poller,
+		Browser:    renderer,
 		HTTP:       SafeClient(),
 		Log:        log,
 		Now:        func() time.Time { return time.Now().UTC() },

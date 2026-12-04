@@ -25,8 +25,9 @@ func testServer(t *testing.T) (*Server, http.Handler) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	srv := &Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Store: st}
-	return srv, New(srv.Log, st, nil, nil, nil, nil, nil, nil)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	e, srv := New(log, st, nil, nil, nil, nil, nil, nil)
+	return srv, e
 }
 
 func TestEmptyStateIsZeroed(t *testing.T) {

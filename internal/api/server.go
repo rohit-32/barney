@@ -39,11 +39,15 @@ type Server struct {
 	HTTP    *http.Client
 	Trigger func()
 	Now     func() time.Time
+
+	// BrowserName is reported in /ui/state so the UI can show whether pages are
+	// rendered by Chrome or plain HTTP.
+	BrowserName string
 }
 
 // New builds the HTTP surface: the embedded React dashboard and tracker on /,
 // and the JSON API under /api/v1.
-func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agent, mailSvc *mail.Service, model llm.Client, enrichClient *enrich.Client, trigger func()) *echo.Echo {
+func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agent, mailSvc *mail.Service, model llm.Client, enrichClient *enrich.Client, trigger func()) (*echo.Echo, *Server) {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -121,7 +125,7 @@ func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agen
 	g.PUT("/pause", s.handlePause)
 	g.POST("/backup", s.handleBackup)
 	g.GET("/export", s.handleExport)
-	return e
+	return e, s
 }
 
 func (s *Server) now() time.Time {

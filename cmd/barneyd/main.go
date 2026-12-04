@@ -16,6 +16,7 @@ import (
 
 	"github.com/oc-products/barney/internal/agent"
 	"github.com/oc-products/barney/internal/api"
+	"github.com/oc-products/barney/internal/browser"
 	"github.com/oc-products/barney/internal/config"
 	"github.com/oc-products/barney/internal/enrich"
 	"github.com/oc-products/barney/internal/llm"
@@ -108,6 +109,7 @@ func main() {
 	if enrichKey != "" {
 		enrichClient = enrich.New(env("ENRICH_BASE_URL"), enrichKey, 100)
 	}
+	renderer := browser.New(browser.ConfigFromEnv(), agent.SafeClient())
 	svc := service.New(st, model, log)
 	mailSvc := mail.NewService(st, log)
 	ag, err := agent.New(
@@ -117,6 +119,7 @@ func main() {
 		agent.NewWriter(model),
 		mailSvc,
 		mailSvc,
+		renderer,
 		log,
 	)
 	if err != nil {
@@ -162,7 +165,8 @@ func main() {
 		return
 	}
 
-	srv := api.New(log, st, svc, ag, mailSvc, model, enrichClient, trigger)
+	srv, handler := api.New(log, st, svc, ag, mailSvc, model, enrichClient, trigger)
+	handler.BrowserName = renderer.Name()
 	log.Info("api listening", "addr", cfg.BindAddr)
 	if err := (echo.StartConfig{Address: cfg.BindAddr, HideBanner: true}).Start(ctx, srv); err != nil {
 		log.Error("api stopped", "error", err)
