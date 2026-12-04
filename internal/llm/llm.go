@@ -166,6 +166,12 @@ type Mock struct {
 	Response string
 	Err      error
 	Calls    []string
+
+	// Turns is consumed in order by CompleteTools so the assistant loop can be
+	// tested without a network. When empty, Turn is returned every time.
+	Turns []Turn
+	Turn  Turn
+	turn  int
 }
 
 func (m *Mock) Name() string { return "mock" }
@@ -173,6 +179,23 @@ func (m *Mock) Name() string { return "mock" }
 func (m *Mock) Complete(_ context.Context, _, user string) (string, error) {
 	m.Calls = append(m.Calls, user)
 	return m.Response, m.Err
+}
+
+// CompleteTools replays scripted turns; a call beyond the script returns the
+// last turn with no tool calls so the loop always terminates.
+func (m *Mock) CompleteTools(_ context.Context, _ string, _ []Message, _ []Tool) (Turn, error) {
+	if m.Err != nil {
+		return Turn{}, m.Err
+	}
+	if len(m.Turns) == 0 {
+		return m.Turn, nil
+	}
+	if m.turn >= len(m.Turns) {
+		return Turn{Text: "done"}, nil
+	}
+	t := m.Turns[m.turn]
+	m.turn++
+	return t, nil
 }
 
 // JSON extracts the first balanced JSON object or array from a model reply,
