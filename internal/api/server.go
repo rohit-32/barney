@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"mime"
 	"net/http"
 	"os"
+	"path"
 	"strings"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"github.com/oc-products/barney/internal/llm"
 	"github.com/oc-products/barney/internal/mail"
 	"github.com/oc-products/barney/internal/store"
+	"github.com/oc-products/barney/web"
 )
 
 // Server holds the dependencies every handler needs. Providers are interfaces
@@ -36,7 +39,8 @@ type Server struct {
 	Now     func() time.Time
 }
 
-// New builds the API surface. HTML lives in docs/ and is never served here.
+// New builds the HTTP surface: the embedded React dashboard and tracker on /,
+// and the JSON API under /api/v1.
 func New(log *slog.Logger, st *store.Store, ag *agent.Agent, mailSvc *mail.Service, model llm.Client, enrichClient *enrich.Client, trigger func()) *echo.Echo {
 	if log == nil {
 		log = slog.Default()
@@ -57,6 +61,31 @@ func New(log *slog.Logger, st *store.Store, ag *agent.Agent, mailSvc *mail.Servi
 
 	e.GET("/healthz", func(c *echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]any{"ok": true, "service": "barney"})
+	})
+
+	indexHTML, indexErr := web.Dist.ReadFile("dist/index.html")
+	if indexErr != nil {
+		log.Error("dashboard build missing — run make ui", "error", indexErr)
+	}
+	e.GET("/", func(c *echo.Context) error {
+		if indexErr != nil {
+			return c.String(http.StatusInternalServerError, "dashboard build missing: run make ui")
+		}
+		c.Response().Header().Set("Cache-Control", "no-cache")
+		return c.Blob(http.StatusOK, "text/html; charset=utf-8", indexHTML)
+	})
+	e.GET("/assets/*", func(c *echo.Context) error {
+		name := "dist/" + strings.TrimPrefix(c.Request().URL.Path, "/")
+		body, err := web.Dist.ReadFile(name)
+		if err != nil {
+			return c.NoContent(http.StatusNotFound)
+		}
+		contentType := mime.TypeByExtension(path.Ext(name))
+		if contentType == "" {
+			contentType = "application/octet-stream"
+		}
+		c.Response().Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		return c.Blob(http.StatusOK, contentType, body)
 	})
 	g := e.Group("/api/v1")
 	g.GET("/ui/state", s.handleState)

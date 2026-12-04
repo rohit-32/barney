@@ -1,0 +1,161 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "./api";
+import { AppCtx } from "./ctx";
+import { Inbox, Leads, Outbox, Sequences, Settings, Setup, Signals, Today } from "./views";
+import { ModalRoot } from "./modals";
+
+const NAV = [
+  ["today", "Today", "◷"],
+  ["leads", "Leads", "◎"],
+  ["sequences", "Sequences", "≡"],
+  ["outbox", "Outbox", "✉"],
+  ["inbox", "Inbox", "↩"],
+  ["signals", "Signals", "◈"]
+];
+
+const TITLES = {
+  today: ["Today", (s) => s.project.name || ""],
+  setup: ["Setup", () => "Add a site, review the ICP, connect mailboxes"],
+  leads: ["Leads", (s) => `${s.companies.length} companies · ${s.companies.reduce((n, c) => n + c.prospects.length, 0)} prospects`],
+  sequences: ["Sequences", (s) => `${s.templates.length} templates · ${s.templates.reduce((n, t) => n + t.enrolled, 0)} enrolled`],
+  outbox: ["Outbox", (s) => `${s.outbox.filter((o) => o.status === "draft").length} awaiting approval`],
+  inbox: ["Inbox", (s) => `${s.convos.length} conversations · ${s.needsYou} need you`],
+  signals: ["Signals", (s) => `${s.signals.filter((x) => x.status === "confirmed").length} confirmed · ${s.signals.filter((x) => x.status === "proposed").length} proposed`],
+  settings: ["Settings", () => "Integrations, mailboxes, sending rules"]
+};
+
+const VIEWS = {
+  today: Today, setup: Setup, leads: Leads, sequences: Sequences,
+  outbox: Outbox, inbox: Inbox, signals: Signals, settings: Settings
+};
+
+export default function App() {
+  const queryClient = useQueryClient();
+  const [view, setView] = useState("setup");
+  const [modal, setModal] = useState(null);
+  const [toasts, setToasts] = useState([]);
+  const toastID = useRef(0);
+
+  const pushToast = (message) => {
+    if (!message) return;
+    const id = ++toastID.current;
+    setToasts((list) => [...list, { id, message }]);
+    setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), 3000);
+  };
+
+  const stateQuery = useQuery({ queryKey: ["state"], queryFn: api.getState });
+  const S = stateQuery.data;
+  const initialised = useRef(false);
+
+  useEffect(() => {
+    if (!S || initialised.current) return;
+    initialised.current = true;
+    if (S.onboarded) setView("today");
+  }, [S]);
+
+  const action = useMutation({
+    mutationFn: (vars) => api.request(vars.method || "POST", vars.path, vars.body),
+    onSuccess: (data, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["state"] });
+      if (vars.message) pushToast(vars.message);
+      if (vars.onSuccess) vars.onSuccess(data);
+    },
+    onError: (error) => pushToast(error.message)
+  });
+
+  const act = (vars) => action.mutateAsync(vars).catch(() => null);
+  const openModal = (payload) => setModal(payload);
+  const closeModal = () => setModal(null);
+
+  const ctx = useMemo(
+    () => ({ S, act, busy: action.isPending, toast: pushToast, openModal, closeModal, view, setView }),
+    [S, action.isPending, view]
+  );
+
+  if (!S && stateQuery.isLoading) {
+    return <div className="empty" style={{ paddingTop: "30vh" }}>Loading Barney…</div>;
+  }
+  if (!S) {
+    return (
+      <div className="empty" style={{ paddingTop: "30vh" }}>
+        <div><b>API unavailable.</b> {stateQuery.error?.message}</div>
+        <button className="btn primary" style={{ marginTop: ".8rem" }} onClick={() => stateQuery.refetch()}>Retry</button>
+      </div>
+    );
+  }
+
+  const View = VIEWS[view] || Today;
+  const [title, crumb] = TITLES[view] || TITLES.today;
+  const drafts = S.outbox.filter((o) => o.status === "draft").length;
+  const need = S.needsYou;
+  const enrich = S.integrations.find((i) => i.name === "ENRICH_API_KEY") || {};
+  const credits = (String(enrich.test || "").match(/([\d,.]+)\s*credits/) || [])[1] || "—";
+
+  return (
+    <AppCtx.Provider value={ctx}>
+      <div className="app">
+        <aside className="side">
+          <div className="brand">
+            <div className="logo">B</div>
+            <div><b>Barney</b><span>self-hosted lead engine</span></div>
+          </div>
+          <div className="project">
+            <div className="plabel">Project</div>
+            <div className="pname">{S.project.name || "New project"}</div>
+            <div className="pdom">{S.project.domain || "no site yet"}</div>
+            <button className="btn ghost sm" style={{ paddingLeft: 0, marginTop: ".3rem" }} onClick={() => openModal({ type: "project" })}>+ Add project</button>
+          </div>
+          <nav>
+            <div className="grp">Workspace</div>
+            {NAV.map(([id, label, icon]) => {
+              return (
+                <button key={id} className={view === id ? "active" : ""} onClick={() => setView(id)}>
+                  <span className="ico">{icon}</span>{label}
+                  {id === "outbox" && drafts ? <span className="count hot">{drafts}</span> : null}
+                  {id === "inbox" && need ? <span className="count hot">{need}</span> : null}
+                  {id === "leads" ? <span className="count">{S.companies.length}</span> : null}
+                </button>
+              );
+            })}
+            <div className="grp">Config</div>
+            <button className={view === "settings" ? "active" : ""} onClick={() => setView("settings")}><span className="ico">⚙</span>Settings</button>
+            <button className={view === "setup" ? "active" : ""} onClick={() => setView("setup")}><span className="ico">✦</span>Setup guide</button>
+          </nav>
+          <div className="sidefoot">
+            <div className="row"><span>Mailboxes</span><b>{S.mailboxes.length}</b></div>
+            {S.mailboxes.map((m) => (
+              <div className="row" key={m.id}>
+                <span><span className={`dot ${m.status === "ok" ? "ok" : "warn"}`} />{m.email.split("@")[0]}@…</span>
+                <span>{m.allowance}/{m.cap}</span>
+              </div>
+            ))}
+            <div className="row" style={{ marginTop: ".35rem" }}><span>Enrich credits</span><b>{credits}</b></div>
+            <div className="row"><span>Today's sends</span><b>{S.sentToday} / {S.sentCap}</b></div>
+          </div>
+        </aside>
+
+        <div className="main">
+          <div className="topbar">
+            <h1>{title}</h1>
+            <span className="crumb">{crumb(S)}</span>
+            <div className="grow" />
+            <button className="btn sm" onClick={() => act({ method: "PUT", path: "/pause", body: { paused: !S.paused, reason: "operator" }, message: S.paused ? "Resumed" : "All work paused — nothing sends, nothing polls" })}>
+              {S.paused ? "Resume" : "Pause all"}
+            </button>
+            <button className="btn sm" onClick={() => setView("settings")}>Settings</button>
+          </div>
+          <div className="view">
+            <View key={view === "setup" ? `setup-${S.setupStep}` : view} />
+          </div>
+        </div>
+      </div>
+
+      <ModalRoot modal={modal} close={closeModal} />
+
+      <div id="toast">
+        {toasts.map((t) => <div className="toast" key={t.id}>{t.message}</div>)}
+      </div>
+    </AppCtx.Provider>
+  );
+}

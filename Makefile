@@ -1,11 +1,17 @@
 SHELL := /bin/bash
 BARNEY_DB ?= data/barney.db
 
-.PHONY: build test run commit checkpoint clean
+.PHONY: build ui test run commit checkpoint clean
 
-# One static binary. The dashboard and tracker are static files in docs/;
-# there is no frontend build step.
-build:
+# One static binary: the React dashboard is built by Vite, embedded, and
+# served by Echo.
+ui: web/node_modules
+	cd web && npm run build
+
+web/node_modules: web/package.json web/package-lock.json
+	cd web && npm install --no-audit --no-fund
+
+build: ui
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/barneyd ./cmd/barneyd
 
 test:
@@ -28,4 +34,4 @@ checkpoint: test
 	git commit -m "$(MSG)"
 
 clean:
-	rm -rf bin
+	rm -rf bin web/dist

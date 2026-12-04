@@ -1,0 +1,249 @@
+import { useState } from "react";
+import { useApp } from "./ctx";
+
+function Shell({ title, sub, children, onClose, actions }) {
+  return (
+    <div className="modal-bg" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal">
+        <h3>{title}</h3>
+        {sub ? <div className="sub">{sub}</div> : null}
+        {children}
+        <div className="actions">
+          <button className="btn" onClick={onClose}>Cancel</button>
+          {actions}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Step({ n, children }) {
+  return (
+    <div className="rowline" style={{ alignItems: "flex-start", padding: ".22rem 0", fontSize: ".8rem" }}>
+      <span className="tag acc" style={{ minWidth: "1.2rem", textAlign: "center" }}>{n}</span><span>{children}</span>
+    </div>
+  );
+}
+
+function Field({ label, hint, ...props }) {
+  return (
+    <div className="field">
+      <label>{label}</label>
+      <input {...props} />
+      {hint ? <span className="hint">{hint}</span> : null}
+    </div>
+  );
+}
+
+function MailboxModal({ close }) {
+  const { act } = useApp();
+  const [provider, setProvider] = useState("gmail");
+  const [form, setForm] = useState({ email: "", password: "", display_name: "", host: "", port: "", imap_host: "", imap_port: "", username: "", refresh_token: "", client_id: "", client_secret: "", tenant_id: "" });
+  const set = (key) => (e) => setForm((prev) => ({ ...prev, [key]: e.target.value }));
+
+  const submit = async () => {
+    const backend = provider === "m365" ? "microsoft" : provider;
+    const body = { provider: backend, email: form.email.trim(), display_name: form.display_name.trim() };
+    if (backend === "microsoft") {
+      Object.assign(body, { refresh_token: form.refresh_token, client_id: form.client_id, client_secret: form.client_secret, tenant_id: form.tenant_id });
+    } else if (backend === "gmail") {
+      Object.assign(body, { password: form.password, username: form.email.trim() });
+    } else {
+      Object.assign(body, {
+        host: form.host.trim(), port: Number(form.port) || 587,
+        imap_host: form.imap_host.trim(), imap_port: Number(form.imap_port) || 993,
+        username: form.username.trim() || form.email.trim(), password: form.password
+      });
+    }
+    const result = await act({ path: "/mailboxes", body, message: "Mailbox added · SMTP and IMAP login ok" });
+    if (result) close();
+  };
+
+  return (
+    <Shell title="Add a mailbox" sub="One mailbox sends and reads its own replies. Add as many as you like; each warms up separately." onClose={close}
+      actions={<button className="btn primary" onClick={submit}>Test and add</button>}>
+      <div className="tabs">
+        {[["gmail", "Gmail"], ["m365", "Microsoft 365"], ["smtp", "SMTP + IMAP"]].map(([id, label]) => (
+          <button key={id} className={provider === id ? "on" : ""} onClick={() => setProvider(id)}>{label}</button>
+        ))}
+      </div>
+
+      {provider === "gmail" ? (
+        <>
+          <Field label="Gmail address" placeholder="you@yourdomain.com" value={form.email} onChange={set("email")} />
+          <Field label="App password" type="password" placeholder="16 characters, no spaces" value={form.password} onChange={set("password")} />
+          <div className="card pad small" style={{ margin: ".6rem 0" }}>
+            <b style={{ fontSize: ".8rem" }}>How to get the app password</b>
+            <Step n="1">Google Account → <b>Security</b> → turn on <b>2-Step Verification</b>.</Step>
+            <Step n="2">Security → <b>App passwords</b>. Choose <b>Other</b> and name it <code>Barney</code>.</Step>
+            <Step n="3">Copy the 16-character password. It is shown once.</Step>
+            <Step n="4">Paste it above. Barney tests SMTP and IMAP, then adds the mailbox.</Step>
+            <div className="tiny muted" style={{ marginTop: ".35rem" }}>Works with personal Gmail and Google Workspace. No OAuth app needed.</div>
+          </div>
+          <Field label="Display name" placeholder="Rohit · Outworld Concepts" value={form.display_name} onChange={set("display_name")} />
+        </>
+      ) : null}
+
+      {provider === "m365" ? (
+        <>
+          <div className="banner warn small">Microsoft 365 / Exchange Online disables SMTP and IMAP password auth. A work account needs an OAuth refresh token.</div>
+          <Field label="Work email" placeholder="you@yourcompany.com" value={form.email} onChange={set("email")} />
+          <Field label="Refresh token" type="password" placeholder="stored AES-GCM encrypted" value={form.refresh_token} onChange={set("refresh_token")} />
+          <Field label="Client ID" value={form.client_id} onChange={set("client_id")} />
+          <Field label="Client secret" type="password" value={form.client_secret} onChange={set("client_secret")} />
+          <Field label="Tenant ID" placeholder="common" value={form.tenant_id} onChange={set("tenant_id")} />
+          <div className="card pad small" style={{ margin: ".6rem 0" }}>
+            <b style={{ fontSize: ".8rem" }}>How to connect</b>
+            <Step n="1">Register an app in Entra and grant <b>Mail.Send</b> and <b>Mail.Read</b>.</Step>
+            <Step n="2">Complete the consent flow once to obtain a refresh token.</Step>
+            <Step n="3">Paste the refresh token, client id and secret above.</Step>
+            <Step n="4">Barney tests the token, then stores it encrypted and polls the inbox.</Step>
+          </div>
+          <Field label="Display name" placeholder="Rohit · Outworld Concepts" value={form.display_name} onChange={set("display_name")} />
+        </>
+      ) : null}
+
+      {provider === "smtp" ? (
+        <>
+          <Field label="Email address" placeholder="you@yourdomain.com" value={form.email} onChange={set("email")} />
+          <Field label="SMTP host" placeholder="smtp.yourdomain.com" value={form.host} onChange={set("host")} />
+          <Field label="SMTP port" placeholder="587" value={form.port} onChange={set("port")} />
+          <Field label="IMAP host" placeholder="imap.yourdomain.com" value={form.imap_host} onChange={set("imap_host")} />
+          <Field label="IMAP port" placeholder="993" value={form.imap_port} onChange={set("imap_port")} />
+          <Field label="Username" placeholder="usually the full email address" value={form.username} onChange={set("username")} />
+          <Field label="Password" type="password" value={form.password} onChange={set("password")} />
+          <Field label="Display name" placeholder="Rohit · Outworld Concepts" value={form.display_name} onChange={set("display_name")} />
+          <div className="tiny muted">Use STARTTLS on 587 or implicit TLS on 465 for SMTP, and 993 for IMAP. Test logs in without sending.</div>
+        </>
+      ) : null}
+    </Shell>
+  );
+}
+
+function ImportModal({ close }) {
+  const { act, toast } = useApp();
+  const [text, setText] = useState("");
+  const submit = async () => {
+    const result = await act({ path: "/companies/import", body: { text } });
+    if (result) {
+      close();
+      toast(`${result.imported} domains imported · ${result.skipped} skipped`);
+    }
+  };
+  return (
+    <Shell title="Import domains" sub="One per line, or paste a CSV column. Existing domains are skipped; new ones get profiled immediately." onClose={close}
+      actions={<button className="btn primary" onClick={submit}>Import domains</button>}>
+      <div className="field"><label>Domains</label>
+        <textarea style={{ minHeight: 120 }} value={text} onChange={(e) => setText(e.target.value)} placeholder={"acme.com\nnorthwindlabs.com\nledgerloop.de"} />
+      </div>
+      <div className="rowline"><span className="tag">dedupe on domain</span><span className="tag">profile queued</span><span className="tag">no credits until enrich</span></div>
+    </Shell>
+  );
+}
+
+function ProjectModal({ close }) {
+  const { act, toast } = useApp();
+  const [form, setForm] = useState({ name: "", domain: "" });
+  const submit = async () => {
+    if (!form.domain.trim()) { toast("A site is required"); return; }
+    const result = await act({ path: "/projects", body: { name: form.name.trim(), domain: form.domain.trim() } });
+    if (result) {
+      close();
+      toast("Project created — ICP and offers drafted");
+    }
+  };
+  return (
+    <Shell title="Add a project" sub="A project is one site you sell. Its ICP, offers, sequences and mailboxes stay separate." onClose={close}
+      actions={<button className="btn primary" onClick={submit}>Create and analyse</button>}>
+      <Field label="Project name" placeholder="Outworld Concepts" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+      <Field label="Site" placeholder="https://example.com" value={form.domain} onChange={(e) => setForm({ ...form, domain: e.target.value })} />
+    </Shell>
+  );
+}
+
+function PreviewModal({ modal, close }) {
+  const { S } = useApp();
+  const tpl = S.templates.find((t) => t.id === modal.tplId);
+  const step = tpl && tpl.steps[modal.step];
+  if (!tpl || !step) return null;
+  const company = S.companies[0] || { name: "your company", prospects: [] };
+  const prospect = company.prospects[0] || { name: "there", email: "" };
+  const body = step.body.replace(/{{first_name}}/g, prospect.name.split(" ")[0]).replace(/{{company}}/g, company.name);
+  return (
+    <Shell title={`${tpl.name} · step ${modal.step + 1}`} sub={`Rendered for ${prospect.name}, ${company.name}. Merge tags resolved, footer appended.`} onClose={close}
+      actions={<button className="btn primary" onClick={close}>Close</button>}>
+      <div className="mail">
+        <div className="h">To <b>{prospect.email || "no address yet"}</b><br />Subject <b>{step.subject}</b></div>
+        <div className="body">{body}</div>
+        <div className="foot">{`--\n${S.sending.optout || ""}\n${S.sending.postal_address || ""}`}</div>
+      </div>
+    </Shell>
+  );
+}
+
+function EditDraftModal({ modal, close }) {
+  const { act } = useApp();
+  const [subject, setSubject] = useState(modal.draft.subject);
+  const [body, setBody] = useState(modal.draft.body);
+  const submit = async () => {
+    const result = await act({ method: "PATCH", path: `/outbox/${modal.draft.id}`, body: { subject, body }, message: "Draft updated" });
+    if (result) close();
+  };
+  return (
+    <Shell title="Edit draft" sub={`${modal.draft.company} · ${modal.draft.email}`} onClose={close}
+      actions={<button className="btn primary" onClick={submit}>Save draft</button>}>
+      <Field label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
+      <div className="field"><label>Body</label><textarea style={{ minHeight: 180 }} value={body} onChange={(e) => setBody(e.target.value)} /></div>
+    </Shell>
+  );
+}
+
+function EditReplyModal({ modal, close }) {
+  const { act } = useApp();
+  const [body, setBody] = useState(modal.convo.draft || "");
+  const submit = async () => {
+    const result = await act({ method: "PATCH", path: `/outbox/${modal.convo.draft_id}`, body: { body }, message: "Reply updated" });
+    if (result) close();
+  };
+  return (
+    <Shell title="Edit reply" sub={`${modal.convo.from} · ${modal.convo.company}`} onClose={close}
+      actions={<button className="btn primary" onClick={submit}>Save reply</button>}>
+      <div className="field"><label>Reply</label><textarea style={{ minHeight: 200 }} value={body} onChange={(e) => setBody(e.target.value)} /></div>
+    </Shell>
+  );
+}
+
+function KeyModal({ modal, close }) {
+  const { act, toast } = useApp();
+  const [value, setValue] = useState("");
+  const submit = async () => {
+    if (!value.trim()) return;
+    const saved = await act({ path: `/integrations/${modal.name}`, body: { value } });
+    if (!saved) return;
+    const test = await act({ path: `/integrations/${modal.name}/test` });
+    if (test) {
+      close();
+      toast(`${modal.name}: ${test.test}`);
+    }
+  };
+  return (
+    <Shell title={`Add ${modal.name}`} sub="Stored AES-GCM encrypted on this machine. Keys are read when the binary starts." onClose={close}
+      actions={<button className="btn primary" onClick={submit}>Save and test</button>}>
+      <Field label="API key" type="password" value={value} onChange={(e) => setValue(e.target.value)} />
+    </Shell>
+  );
+}
+
+export function ModalRoot({ modal, close }) {
+  if (!modal) return null;
+  switch (modal.type) {
+    case "mailbox": return <MailboxModal close={close} />;
+    case "import": return <ImportModal close={close} />;
+    case "project": return <ProjectModal close={close} />;
+    case "preview": return <PreviewModal modal={modal} close={close} />;
+    case "editDraft": return <EditDraftModal modal={modal} close={close} />;
+    case "editReply": return <EditReplyModal modal={modal} close={close} />;
+    case "key": return <KeyModal modal={modal} close={close} />;
+    default: return null;
+  }
+}

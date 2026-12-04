@@ -5,5 +5,5 @@ bin/
 *.db-shm
 *.db-wal
 node_modules/
-dist/
+/dist/
 PROMPT.md

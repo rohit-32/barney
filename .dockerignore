@@ -4,3 +4,5 @@ data
 *.db
 .env
 node_modules
+web/node_modules
+web/dist

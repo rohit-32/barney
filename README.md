@@ -2,16 +2,16 @@
 
 Self-hosted cold-outreach engine. One Go binary:
 
-- **Echo v5** for `/api/v1` (the server is API-only)
+- **Echo v5** for `/api/v1` and the dashboard
 - **eino** `compose.Graph` for the outreach heartbeat
 - **Enrich.so** for people, titles and email verification
 - **SMTP + IMAP** for sending and replies
 - **SQLite** (`modernc.org/sqlite`, CGO off) for state
-- The dashboard is static `docs/index.html`, opened directly from disk. The
-  Go server never serves HTML. No Node, no React, no build step.
+- The dashboard is a **React + TanStack Query** app in `web/`, built by Vite
+  and embedded in the binary. Echo serves it at `/`; no runtime Node.
 
-The full build contract lives in `PROMPT.md` (local, untracked). Build progress is in
-`docs/tracker.html`; the zoomable diagram is in `docs/flow.html`.
+The full build contract lives in `PROMPT.md` (local, untracked). `docs/*.html` are
+design references only (mock, tracker, flow diagram); they are not served.
 
 ## Commits
 
@@ -25,8 +25,7 @@ make checkpoint MSG="feat(agent): wire discovery node"   # runs tests first
 ```bash
 cp .env.example .env
 openssl rand -base64 32          # paste into BARNEY_MASTER_KEY
-make build && make run           # API on http://127.0.0.1:8080
-open docs/index.html              # static dashboard
+make build && make run           # dashboard + API on http://127.0.0.1:8080
 ```
 
 Modes: `MODE=all` (default), `api`, `worker`. Data lives in
@@ -46,5 +45,5 @@ is required to boot; the wizard and dashboard work without one.
 
 ## Status
 
-Scaffold. The engine phases are tracked in `docs/tracker.html` and specified in
-`PROMPT.md`.
+v1. Build the UI with `make ui` (or `make build`), then open
+`http://127.0.0.1:8080`. The engine phases live in `PROMPT.md`.
