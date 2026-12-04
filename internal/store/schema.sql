@@ -186,3 +186,26 @@ CREATE TABLE IF NOT EXISTS usage_events (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS usage_provider ON usage_events(provider, created_at DESC);
+
+-- Assistant conversations. One thread per project; tool calls are persisted so
+-- the dock survives a reload and a restart.
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL,
+  role        TEXT NOT NULL,
+  content     TEXT NOT NULL DEFAULT '',
+  tool_calls  TEXT NOT NULL DEFAULT '[]',
+  tool_name   TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_messages_thread ON chat_messages(project_id, created_at);
+
+-- Reversible writes made by the assistant, so any change can be undone.
+CREATE TABLE IF NOT EXISTS chat_undo (
+  id          TEXT PRIMARY KEY,
+  message_id  TEXT NOT NULL,
+  target      TEXT NOT NULL,
+  key         TEXT NOT NULL DEFAULT '',
+  before_json TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL
+);

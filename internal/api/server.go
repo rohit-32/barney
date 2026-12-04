@@ -17,6 +17,7 @@ import (
 	"github.com/labstack/echo/v5/middleware"
 
 	"github.com/oc-products/barney/internal/agent"
+	"github.com/oc-products/barney/internal/assistant"
 	"github.com/oc-products/barney/internal/domain"
 	"github.com/oc-products/barney/internal/enrich"
 	"github.com/oc-products/barney/internal/llm"
@@ -39,6 +40,9 @@ type Server struct {
 	HTTP    *http.Client
 	Trigger func()
 	Now     func() time.Time
+
+	// Assistant is the chat runtime; nil when no tool-capable model is set.
+	Assistant *assistant.Agent
 
 	// BrowserName is reported in /ui/state so the UI can show whether pages are
 	// rendered by Chrome or plain HTTP.
@@ -123,6 +127,10 @@ func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agen
 	g.POST("/integrations/:name/test", s.handleTestIntegration)
 	g.POST("/integrations/:name", s.handleSetIntegration)
 	g.PUT("/pause", s.handlePause)
+	g.POST("/chat", s.handleChat)
+	g.GET("/chat/thread", s.handleChatThread)
+	g.DELETE("/chat/thread", s.handleChatClear)
+	g.POST("/chat/undo/:id", s.handleChatUndo)
 	g.POST("/backup", s.handleBackup)
 	g.GET("/export", s.handleExport)
 	return e, s

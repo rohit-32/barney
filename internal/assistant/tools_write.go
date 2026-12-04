@@ -1,0 +1,397 @@
+package assistant
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/oc-products/barney/internal/store"
+)
+
+// registerWriteTools adds tools that change settings or templates. Every one
+// snapshots the previous value so the UI can offer Undo. None of them can send
+// mail or read a password.
+func (a *Agent) registerWriteTools() {
+	a.Tools = append(a.Tools,
+		Tool{
+			Name:        "set_icp",
+			Description: "Replace the ideal-customer profile. Use when the operator asks to change industries, size, titles, geography, triggers or exclusions.",
+			Schema: object(map[string]any{
+				"industries": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+				"size":       map[string]any{"type": "string"},
+				"titles":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+				"geo":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+				"triggers":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+				"exclude":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+			}),
+			Run: a.toolSetICP,
+		},
+		Tool{
+			Name:        "set_offers",
+			Description: "Replace the offer list. Each offer needs name, angle, signal, proof and cta; toggle run state with 'on'.",
+			Schema: object(map[string]any{
+				"offers": arraySchema(map[string]any{
+					"id":     map[string]any{"type": "string"},
+					"name":   map[string]any{"type": "string"},
+					"on":     map[string]any{"type": "boolean"},
+					"angle":  map[string]any{"type": "string"},
+					"signal": map[string]any{"type": "string"},
+					"proof":  map[string]any{"type": "string"},
+					"cta":    map[string]any{"type": "string"},
+				}),
+			}, "offers"),
+			Run: a.toolSetOffers,
+		},
+		Tool{
+			Name:        "create_sequence",
+			Description: "Create a sequence template for an offer. Three steps is the norm; subjects and bodies are plain text.",
+			Schema: object(map[string]any{
+				"name":  map[string]any{"type": "string"},
+				"offer": map[string]any{"type": "string"},
+				"steps": arraySchema(map[string]any{
+					"subject": map[string]any{"type": "string"},
+					"body":    map[string]any{"type": "string"},
+					"delay":   map[string]any{"type": "string"},
+				}),
+			}, "name", "steps"),
+			Run: a.toolCreateSequence,
+		},
+		Tool{
+			Name:        "update_sequence",
+			Description: "Rewrite a sequence's name, steps or running state.",
+			Schema: object(map[string]any{
+				"id":    map[string]any{"type": "string"},
+				"name":  map[string]any{"type": "string"},
+				"on":    map[string]any{"type": "boolean"},
+				"steps": arraySchema(map[string]any{
+					"subject": map[string]any{"type": "string"},
+					"body":    map[string]any{"type": "string"},
+					"delay":   map[string]any{"type": "string"},
+				}),
+			}, "id"),
+			Run: a.toolUpdateSequence,
+		},
+		Tool{
+			Name:        "draft_sequence",
+			Description: "Ask the writer for a three-step sequence for an offer and return it as text. Writes nothing.",
+			Schema: object(map[string]any{
+				"offer":  map[string]any{"type": "string", "description": "offer id or name"},
+				"signal": map[string]any{"type": "string", "description": "signal code to hook on"},
+			}, "offer"),
+			ReadOnly: true,
+			Run:      a.toolDraftSequence,
+		},
+		Tool{
+			Name:        "set_sending",
+			Description: "Update sending guardrails. Approval stays on regardless of input.",
+			Schema: object(map[string]any{
+				"daily_sends":         map[string]any{"type": "integer"},
+				"per_company_per_day": map[string]any{"type": "integer"},
+				"max_credits":         map[string]any{"type": "integer"},
+				"bounce_kill":         map[string]any{"type": "number"},
+				"quiet_start":         map[string]any{"type": "string"},
+				"quiet_end":           map[string]any{"type": "string"},
+				"timezone":            map[string]any{"type": "string"},
+				"postal_address":      map[string]any{"type": "string"},
+				"optout":              map[string]any{"type": "string"},
+			}),
+			Run: a.toolSetSending,
+		},
+		Tool{
+			Name:        "enroll",
+			Description: "Write cold-email drafts for the verified prospects of the given companies. Drafts still need per-email approval.",
+			Schema: object(map[string]any{
+				"template_id": map[string]any{"type": "string"},
+				"company_ids": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+			}, "template_id", "company_ids"),
+			Run: a.toolEnroll,
+		},
+		Tool{
+			Name:        "set_signal",
+			Description: "Confirm or unconfirm a signal code.",
+			Schema: object(map[string]any{
+				"code":   map[string]any{"type": "string"},
+				"status": map[string]any{"type": "string", "enum": []string{"confirmed", "proposed"}},
+			}, "code", "status"),
+			Run: a.toolSetSignal,
+		},
+		Tool{
+			Name:        "open_mailbox_form",
+			Description: "Open the mailbox form in the UI, optionally prefilled with email and SMTP host. The operator types the password; you never see it.",
+			Schema: object(map[string]any{
+				"email":    map[string]any{"type": "string"},
+				"provider": map[string]any{"type": "string", "enum": []string{"gmail", "m365", "smtp"}},
+				"host":     map[string]any{"type": "string"},
+				"port":     map[string]any{"type": "integer"},
+			}),
+			ReadOnly: true,
+			Run:      a.toolOpenMailboxForm,
+		},
+	)
+}
+
+func (a *Agent) toolSetICP(ctx context.Context, tc ToolContext, input json.RawMessage) (ToolResult, error) {
+	var icp store.ICP
+	if err := json.Unmarshal(input, &icp); err != nil {
+		return ToolResult{}, fmt.Errorf("invalid icp: %w", err)
+	}
+	before, _ := a.Store.SettingsRaw(ctx, "icp")
+	old := store.ICP{}
+	_ = json.Unmarshal([]byte(before), &old)
+
+	undoID, err := a.Store.RecordUndo(ctx, tc.MessageID, "icp", "icp", old)
+	if err != nil {
+		return ToolResult{}, err
+	}
+	if err := a.Svc.SetICP(ctx, icp); err != nil {
+		return ToolResult{}, err
+	}
+	changed := diffLists("industries", old.Industries, icp.Industries)
+	changed = append(changed, diffLists("titles", old.Titles, icp.Titles)...)
+	changed = append(changed, diffLists("geo", old.Geo, icp.Geo)...)
+	changed = append(changed, diffLists("triggers", old.Triggers, icp.Triggers)...)
+	changed = append(changed, diffLists("exclude", old.Exclude, icp.Exclude)...)
+	if old.Size != icp.Size {
+		changed = append(changed, fmt.Sprintf("size %q → %q", old.Size, icp.Size))
+	}
+	return ToolResult{
+		Content: fmt.Sprintf("ICP saved. Changes: %s", strings.Join(orNone(changed), "; ")),
+		Chips:   []string{"ICP updated"},
+		UndoID:  undoID,
+		Changed: changed,
+	}, nil
+}
+
+func (a *Agent) toolSetOffers(ctx context.Context, tc ToolContext, input json.RawMessage) (ToolResult, error) {
+	var in struct {
+		Offers []store.Offer `json:"offers"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return ToolResult{}, fmt.Errorf("invalid offers: %w", err)
+	}
+	before, _ := a.Store.SettingsRaw(ctx, "offers")
+	undoID, err := a.Store.RecordUndo(ctx, tc.MessageID, "offers", "offers", json.RawMessage(before))
+	if err != nil {
+		return ToolResult{}, err
+	}
+	if err := a.Svc.SetOffers(ctx, in.Offers); err != nil {
+		return ToolResult{}, err
+	}
+	names := make([]string, 0, len(in.Offers))
+	for _, o := range in.Offers {
+		names = append(names, o.Name)
+	}
+	return ToolResult{
+		Content: fmt.Sprintf("Saved %d offers: %s", len(in.Offers), strings.Join(names, ", ")),
+		Chips:   []string{fmt.Sprintf("%d offers", len(in.Offers))},
+		UndoID:  undoID,
+	}, nil
+}
+
+func (a *Agent) toolCreateSequence(ctx context.Context, tc ToolContext, input json.RawMessage) (ToolResult, error) {
+	var in struct {
+		Name  string              `json:"name"`
+		Offer string              `json:"offer"`
+		Steps []store.TemplateStep `json:"steps"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return ToolResult{}, fmt.Errorf("invalid sequence: %w", err)
+	}
+	id, err := a.Svc.CreateTemplate(ctx, in.Name, in.Offer, in.Steps)
+	if err != nil {
+		return ToolResult{}, err
+	}
+	return ToolResult{
+		Content: fmt.Sprintf("Created sequence %s (%s) with %d steps.", in.Name, id, len(in.Steps)),
+		Chips:   []string{"sequence created"},
+		Extra:   map[string]any{"template_id": id},
+	}, nil
+}
+
+func (a *Agent) toolUpdateSequence(ctx context.Context, tc ToolContext, input json.RawMessage) (ToolResult, error) {
+	var in struct {
+		ID    string               `json:"id"`
+		Name  *string              `json:"name"`
+		On    *bool                `json:"on"`
+		Steps []store.TemplateStep `json:"steps"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return ToolResult{}, fmt.Errorf("invalid sequence: %w", err)
+	}
+	if in.ID == "" {
+		return ToolResult{}, fmt.Errorf("id required")
+	}
+	tpl, err := a.Store.GetTemplate(ctx, in.ID)
+	if err != nil {
+		return ToolResult{}, fmt.Errorf("template not found")
+	}
+	undoID, _ := a.Store.RecordUndo(ctx, tc.MessageID, "template", in.ID, tpl)
+	var offer *string
+	if err := a.Svc.UpdateTemplate(ctx, in.ID, in.Name, offer, in.On, in.Steps); err != nil {
+		return ToolResult{}, err
+	}
+	return ToolResult{Content: "Sequence updated.", Chips: []string{"sequence updated"}, UndoID: undoID}, nil
+}
+
+func (a *Agent) toolDraftSequence(ctx context.Context, _ ToolContext, input json.RawMessage) (ToolResult, error) {
+	var in struct {
+		Offer  string `json:"offer"`
+		Signal string `json:"signal"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return ToolResult{}, err
+	}
+	_, offers, _, _, _, _ := a.Store.Settings(ctx)
+	var offer store.Offer
+	for _, o := range offers {
+		if o.ID == in.Offer || strings.EqualFold(o.Name, in.Offer) {
+			offer = o
+			break
+		}
+	}
+	if offer.ID == "" && len(offers) > 0 {
+		offer = offers[0]
+	}
+	if offer.ID == "" {
+		return ToolResult{}, fmt.Errorf("no offers yet — create one first")
+	}
+	signal := store.Observation{Code: "HIRING_ROLE"}
+	if in.Signal != "" {
+		signal.Code = strings.ToUpper(in.Signal)
+	}
+	steps := a.Svc.DraftSteps(ctx, offer, signal)
+	raw, _ := json.Marshal(steps)
+	return ToolResult{Content: string(raw), Chips: []string{"sequence drafted"}}, nil
+}
+
+func (a *Agent) toolSetSending(ctx context.Context, tc ToolContext, input json.RawMessage) (ToolResult, error) {
+	var patch map[string]any
+	if err := json.Unmarshal(input, &patch); err != nil {
+		return ToolResult{}, fmt.Errorf("invalid sending rules: %w", err)
+	}
+	_, _, _, sending, _, _ := a.Store.Settings(ctx)
+	before := sending
+	if v, ok := patch["daily_sends"].(float64); ok {
+		sending.DailySends = int(v)
+	}
+	if v, ok := patch["per_company_per_day"].(float64); ok {
+		sending.PerCompanyDay = int(v)
+	}
+	if v, ok := patch["max_credits"].(float64); ok {
+		sending.MaxCredits = int(v)
+	}
+	if v, ok := patch["bounce_kill"].(float64); ok {
+		sending.BounceKill = v
+	}
+	if v, ok := patch["quiet_start"].(string); ok {
+		sending.QuietStart = v
+	}
+	if v, ok := patch["quiet_end"].(string); ok {
+		sending.QuietEnd = v
+	}
+	if v, ok := patch["timezone"].(string); ok {
+		sending.Timezone = v
+	}
+	if v, ok := patch["postal_address"].(string); ok {
+		sending.PostalAddress = v
+	}
+	if v, ok := patch["optout"].(string); ok {
+		sending.OptOut = v
+	}
+	undoID, _ := a.Store.RecordUndo(ctx, tc.MessageID, "sending", "sending", before)
+	if err := a.Svc.SetSending(ctx, sending); err != nil {
+		return ToolResult{}, err
+	}
+	return ToolResult{Content: "Sending rules updated; approval is still required for every send.", Chips: []string{"rules updated"}, UndoID: undoID}, nil
+}
+
+func (a *Agent) toolEnroll(ctx context.Context, _ ToolContext, input json.RawMessage) (ToolResult, error) {
+	var in struct {
+		TemplateID string   `json:"template_id"`
+		CompanyIDs []string `json:"company_ids"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return ToolResult{}, err
+	}
+	if len(in.CompanyIDs) == 0 {
+		return ToolResult{}, fmt.Errorf("company_ids required")
+	}
+	result, err := a.Svc.Enroll(ctx, in.TemplateID, in.CompanyIDs)
+	if err != nil {
+		return ToolResult{}, err
+	}
+	return ToolResult{
+		Content: fmt.Sprintf("Enrolled %d companies; %d drafts created for approval.", len(in.CompanyIDs), result.Drafts),
+		Chips:   []string{fmt.Sprintf("%d drafts", result.Drafts)},
+	}, nil
+}
+
+func (a *Agent) toolSetSignal(ctx context.Context, _ ToolContext, input json.RawMessage) (ToolResult, error) {
+	var in struct {
+		Code   string `json:"code"`
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return ToolResult{}, err
+	}
+	if err := a.Svc.SetSignal(ctx, in.Code, in.Status); err != nil {
+		return ToolResult{}, err
+	}
+	return ToolResult{Content: in.Code + " is now " + in.Status, Chips: []string{"signal " + in.Status}}, nil
+}
+
+func (a *Agent) toolOpenMailboxForm(_ context.Context, _ ToolContext, input json.RawMessage) (ToolResult, error) {
+	var in struct {
+		Email    string `json:"email"`
+		Provider string `json:"provider"`
+		Host     string `json:"host"`
+		Port     int    `json:"port"`
+	}
+	_ = json.Unmarshal(input, &in)
+	if in.Provider == "" {
+		in.Provider = "gmail"
+	}
+	extra := map[string]any{"modal": "mailbox", "prefill": in}
+	return ToolResult{
+		Content: "Opened the mailbox form. Ask the operator to paste the app password or OAuth token there; you must not ask for it in chat.",
+		Chips:   []string{"mailbox form"},
+		Extra:   extra,
+	}, nil
+}
+
+// ------------------------------------------------------------- helpers
+
+func diffLists(label string, before, after []string) []string {
+	added := minus(after, before)
+	removed := minus(before, after)
+	var out []string
+	if len(added) > 0 {
+		out = append(out, fmt.Sprintf("%s +%s", label, strings.Join(added, ", ")))
+	}
+	if len(removed) > 0 {
+		out = append(out, fmt.Sprintf("%s -%s", label, strings.Join(removed, ", ")))
+	}
+	return out
+}
+
+func minus(a, b []string) []string {
+	set := map[string]bool{}
+	for _, v := range b {
+		set[strings.ToLower(v)] = true
+	}
+	var out []string
+	for _, v := range a {
+		if !set[strings.ToLower(v)] {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func orNone(values []string) []string {
+	if len(values) == 0 {
+		return []string{"no field changed"}
+	}
+	return values
+}

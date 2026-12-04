@@ -54,6 +54,16 @@ func (s *Service) now() time.Time {
 	return time.Now().UTC()
 }
 
+// RestoreSetting writes a raw settings blob back (assistant undo).
+func (s *Service) RestoreSetting(ctx context.Context, key, raw string) error {
+	return s.Store.SetSettingsRaw(ctx, key, raw)
+}
+
+// RestoreTemplate rewrites a template from a previous snapshot (assistant undo).
+func (s *Service) RestoreTemplate(ctx context.Context, id, name, offer string, steps []store.TemplateStep) error {
+	return s.Store.UpdateTemplate(ctx, id, name, offer, steps)
+}
+
 // ---------------------------------------------------------------- setup
 
 // DraftSite is the result of reading a homepage.

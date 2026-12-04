@@ -16,6 +16,7 @@ import (
 
 	"github.com/oc-products/barney/internal/agent"
 	"github.com/oc-products/barney/internal/api"
+	"github.com/oc-products/barney/internal/assistant"
 	"github.com/oc-products/barney/internal/browser"
 	"github.com/oc-products/barney/internal/config"
 	"github.com/oc-products/barney/internal/enrich"
@@ -165,11 +166,38 @@ func main() {
 		return
 	}
 
+	chat := assistant.New(st, svc, model, renderer, serperResults(st, ctx), log)
 	srv, handler := api.New(log, st, svc, ag, mailSvc, model, enrichClient, trigger)
 	handler.BrowserName = renderer.Name()
+	handler.Assistant = chat
 	log.Info("api listening", "addr", cfg.BindAddr)
 	if err := (echo.StartConfig{Address: cfg.BindAddr, HideBanner: true}).Start(ctx, srv); err != nil {
 		log.Error("api stopped", "error", err)
 		os.Exit(1)
 	}
+}
+
+// serperResults adapts agent.Searcher to the assistant's string result shape.
+func serperResults(st *store.Store, ctx context.Context) assistant.Searcher {
+	client := agent.NewSerper(st.EnvOrSecret(ctx, "SERPER_API_KEY"))
+	if client == nil {
+		return nil
+	}
+	return serperAdapter{client: client}
+}
+
+type serperAdapter struct {
+	client agent.Searcher
+}
+
+func (s serperAdapter) Search(ctx context.Context, query string) ([]string, error) {
+	results, err := s.client.Search(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(results))
+	for _, r := range results {
+		out = append(out, r.Title+" — "+r.Link)
+	}
+	return out, nil
 }
