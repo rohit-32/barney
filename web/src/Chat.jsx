@@ -80,7 +80,7 @@ export default function Chat() {
     <aside className="chat">
       <header>
         <b>Assistant</b>
-        <span className="tiny muted">{S.capabilities?.browser === "http" ? "no browser" : S.capabilities?.browser}</span>
+        <span className="tiny muted">{S.project.name || "project"}{S.capabilities?.browser === "http" ? " · no browser" : " · " + (S.capabilities?.browser || "")}</span>
         <span style={{ flex: 1 }} />
         <button className="btn ghost sm" onClick={() => thread.data && api.chatClear().then(() => queryClient.invalidateQueries({ queryKey: ["chat"] }))} title="Start over">Clear</button>
         <button className="btn ghost sm" onClick={() => setOpen(false)} title="Close" aria-label="Close assistant">×</button>

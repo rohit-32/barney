@@ -88,12 +88,26 @@ func (a *Agent) decide(_ context.Context, s *State) (*State, error) {
 	return s, nil
 }
 
-// idle records why nothing ran.
+// idle records why nothing ran. Repeats of the same reason are suppressed so a
+// 15-minute heartbeat does not flood the activity feed.
 func (a *Agent) idle(ctx context.Context, s *State) (*State, error) {
 	if s.Reason == "" {
 		s.Reason = "no work due"
 	}
-	a.logEvent(ctx, "idle", s.Reason, false)
+	a.noteOnce(ctx, "idle", s.Reason)
 	s.Result = s.Reason
 	return s, nil
+}
+
+// noteOnce writes an event only when the note differs from the last one stored
+// under key.
+func (a *Agent) noteOnce(ctx context.Context, key, text string) {
+	settingKey := "note:" + key
+	var last string
+	_ = a.Store.GetSetting(ctx, settingKey, &last)
+	if last == text {
+		return
+	}
+	_ = a.Store.SetSetting(ctx, settingKey, text)
+	a.logEvent(ctx, key, text, false)
 }

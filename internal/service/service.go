@@ -298,6 +298,16 @@ func (s *Service) CompleteSetup(ctx context.Context) error {
 	return nil
 }
 
+// SwitchProject makes another project active.
+func (s *Service) SwitchProject(ctx context.Context, id string) (store.Project, error) {
+	p, err := s.Store.SwitchProject(ctx, id)
+	if err != nil {
+		return p, err
+	}
+	s.Store.AddEvent(ctx, "project", "switched to "+p.Name, false)
+	return p, nil
+}
+
 // CurrentDomain returns the active project domain.
 func (s *Service) CurrentDomain(ctx context.Context) string {
 	p, err := s.Store.ActiveProject(ctx)

@@ -24,7 +24,7 @@ import (
 	"github.com/oc-products/barney/internal/domain"
 )
 
-//go:embed schema.sql
+//go:embed schema.sql registry.sql
 var schemaFS embed.FS
 
 // TimeFormat is the single on-wire timestamp format. All times are UTC.
@@ -46,16 +46,27 @@ func ParseStamp(s string) time.Time {
 
 // Store wraps the database handle and the AES key used for secrets.
 type Store struct {
-	DB     *sql.DB
-	Path   string
-	log    *slog.Logger
-	box    cipher.AEAD
-	nowFn  func() time.Time
-	closed bool
+	// DB is the active project's workspace database. Every workspace query
+	// uses it; switching projects swaps the handle, so no query needs a
+	// project_id predicate.
+	DB *sql.DB
+	// Registry holds projects and secrets. It is shared by all projects.
+	Registry *sql.DB
+	// Path is the registry database file.
+	Path string
+
+	registryPath string
+	workspaceDB  *sql.DB // nil when the active project shares the registry file
+	log          *slog.Logger
+	box          cipher.AEAD
+	nowFn        func() time.Time
+	closed       bool
 }
 
-// Open creates the database directory, snapshots an existing database before
-// migrating, applies the schema idempotently and seeds the first project.
+// Open creates the registry, applies its schema, migrates a legacy
+// single-database install into the registry, then opens the active project's
+// workspace. The first project shares the registry file; later projects live in
+// projects/<id>.db.
 func Open(ctx context.Context, path string, key []byte, log *slog.Logger) (*Store, error) {
 	if log == nil {
 		log = slog.Default()
@@ -68,49 +79,155 @@ func Open(ctx context.Context, path string, key []byte, log *slog.Logger) (*Stor
 			log.Warn("pre-migrate snapshot failed", "error", err)
 		}
 	}
-	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_time_format=sqlite"
-	db, err := sql.Open("sqlite", dsn)
+	registry, err := openSQLite(path)
 	if err != nil {
-		return nil, fmt.Errorf("store: open: %w", err)
+		return nil, err
 	}
-	db.SetMaxOpenConns(1) // modernc + WAL: one writer, no lock churn
-	s := &Store{DB: db, Path: path, log: log, nowFn: Now}
+	s := &Store{Registry: registry, DB: registry, Path: path, registryPath: path, log: log, nowFn: Now}
 	if len(key) != 32 {
+		registry.Close()
 		return nil, fmt.Errorf("store: master key must be 32 bytes (got %d)", len(key))
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
+		registry.Close()
 		return nil, err
 	}
 	s.box, err = cipher.NewGCM(block)
 	if err != nil {
+		registry.Close()
 		return nil, err
 	}
-	if err := s.migrate(ctx); err != nil {
-		db.Close()
+	if err := s.migrateRegistry(ctx); err != nil {
+		registry.Close()
+		return nil, err
+	}
+	project, err := s.ActiveProject(ctx)
+	if err != nil {
+		registry.Close()
+		return nil, err
+	}
+	if err := s.openWorkspace(ctx, project.DBPath); err != nil {
+		registry.Close()
 		return nil, err
 	}
 	return s, nil
 }
 
-func (s *Store) migrate(ctx context.Context) error {
-	schema, err := schemaFS.ReadFile("schema.sql")
+func openSQLite(path string) (*sql.DB, error) {
+	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_time_format=sqlite"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("store: open: %w", err)
+	}
+	db.SetMaxOpenConns(1)
+	return db, nil
+}
+
+// migrateRegistry applies the registry schema and backfills db_path for a
+// legacy install where projects lived in the same file as the workspace.
+func (s *Store) migrateRegistry(ctx context.Context) error {
+	raw, err := schemaFS.ReadFile("registry.sql")
 	if err != nil {
 		return err
 	}
-	if _, err := s.DB.ExecContext(ctx, string(schema)); err != nil {
-		return fmt.Errorf("store: migrate: %w", err)
+	if _, err := s.Registry.ExecContext(ctx, string(raw)); err != nil {
+		return fmt.Errorf("store: registry migrate: %w", err)
+	}
+	hasPath := false
+	rows, err := s.Registry.QueryContext(ctx, `PRAGMA table_info(projects)`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var cid int
+		var name, colType string
+		var notNull, pk int
+		var dflt any
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == "db_path" {
+			hasPath = true
+		}
+	}
+	rows.Close()
+	if !hasPath {
+		if _, err := s.Registry.ExecContext(ctx, `ALTER TABLE projects ADD COLUMN db_path TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	// Legacy rows and the default project keep their workspace in the registry
+	// file itself.
+	if _, err := s.Registry.ExecContext(ctx, `UPDATE projects SET db_path = ? WHERE db_path = ''`, s.registryPath); err != nil {
+		return err
+	}
+	var n int
+	if err := s.Registry.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects`).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		_, err := s.Registry.ExecContext(ctx, `INSERT INTO projects(id, name, domain, active, db_path, created_at) VALUES(?,?,?,?,?,?)`,
+			domain.NewID("p"), "", "", 1, s.registryPath, stamp(s.now()))
+		if err != nil {
+			return err
+		}
+	} else {
+		var active int
+		_ = s.Registry.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects WHERE active = 1`).Scan(&active)
+		if active == 0 {
+			if _, err := s.Registry.ExecContext(ctx, `UPDATE projects SET active = 1 WHERE id = (SELECT id FROM projects ORDER BY created_at LIMIT 1)`); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// openWorkspace applies the workspace schema to a project database and seeds
+// its settings. It reuses the registry pool when the paths match.
+func (s *Store) openWorkspace(ctx context.Context, path string) error {
+	if path == "" {
+		path = s.registryPath
+	}
+	if path == s.registryPath {
+		s.DB = s.Registry
+	} else {
+		db, err := openSQLite(path)
+		if err != nil {
+			return err
+		}
+		s.DB = db
+		s.workspaceDB = db
+	}
+	if err := s.migrateWorkspace(ctx); err != nil {
+		return err
 	}
 	return s.seed(ctx)
 }
 
-// Close releases the database handle.
+func (s *Store) migrateWorkspace(ctx context.Context) error {
+	raw, err := schemaFS.ReadFile("schema.sql")
+	if err != nil {
+		return err
+	}
+	if _, err := s.DB.ExecContext(ctx, string(raw)); err != nil {
+		return fmt.Errorf("store: workspace migrate: %w", err)
+	}
+	return nil
+}
+
+// Close releases the registry and the active workspace handle.
 func (s *Store) Close() error {
 	if s == nil || s.closed {
 		return nil
 	}
 	s.closed = true
-	return s.DB.Close()
+	if s.workspaceDB != nil {
+		_ = s.workspaceDB.Close()
+	}
+	return s.Registry.Close()
 }
 
 func (s *Store) now() time.Time {
@@ -149,11 +266,20 @@ func (s *Store) Backup(ctx context.Context) (string, error) {
 	if _, err := s.DB.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
 		return "", err
 	}
-	dir := filepath.Join(filepath.Dir(s.Path), "backups")
-	if err := snapshot(s.Path, dir, "backup"); err != nil {
+	dir := filepath.Join(filepath.Dir(s.registryPath), "backups")
+	if err := snapshot(s.registryPath, dir, "registry"); err != nil {
 		return "", err
 	}
-	matches, _ := filepath.Glob(filepath.Join(dir, "backup-*.db"))
+	project, err := s.ActiveProject(ctx)
+	if err != nil {
+		return "", err
+	}
+	if project.DBPath != "" && project.DBPath != s.registryPath {
+		if err := snapshot(project.DBPath, dir, "project"); err != nil {
+			return "", err
+		}
+	}
+	matches, _ := filepath.Glob(filepath.Join(dir, "registry-*.db"))
 	if len(matches) == 0 {
 		return "", errors.New("backup: no file written")
 	}
@@ -277,7 +403,6 @@ func defaultSending() Sending {
 // seed writes the single active project and the settings defaults. It never
 // invents companies, prospects or sequences.
 func (s *Store) seed(ctx context.Context) error {
-	now := stamp(s.now())
 	// Seed only missing keys. Overwriting here would wipe the operator's ICP,
 	// offers and wizard position on every restart.
 	defaults := []struct {
@@ -295,15 +420,6 @@ func (s *Store) seed(ctx context.Context) error {
 		if err := s.seedSetting(ctx, item.key, item.value); err != nil {
 			return err
 		}
-	}
-	var n int
-	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects`).Scan(&n); err != nil {
-		return err
-	}
-	if n == 0 {
-		_, err := s.DB.ExecContext(ctx, `INSERT INTO projects(id, name, domain, active, created_at) VALUES(?,?,?,?,?)`,
-			domain.NewID("p"), "", "", 1, now)
-		return err
 	}
 	return nil
 }
@@ -343,7 +459,7 @@ func (s *Store) PutSecret(ctx context.Context, name, value string) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.ExecContext(ctx, `INSERT INTO secrets(name, ciphertext, updated_at) VALUES(?,?,?)
+	_, err = s.Registry.ExecContext(ctx, `INSERT INTO secrets(name, ciphertext, updated_at) VALUES(?,?,?)
 		ON CONFLICT(name) DO UPDATE SET ciphertext = excluded.ciphertext, updated_at = excluded.updated_at`,
 		name, ct, stamp(s.now()))
 	return err
@@ -351,14 +467,14 @@ func (s *Store) PutSecret(ctx context.Context, name, value string) error {
 
 // DeleteSecret removes a key. Used for short-lived connection probes.
 func (s *Store) DeleteSecret(ctx context.Context, name string) error {
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM secrets WHERE name = ?`, name)
+	_, err := s.Registry.ExecContext(ctx, `DELETE FROM secrets WHERE name = ?`, name)
 	return err
 }
 
 // GetSecret returns a stored key, or "" when absent.
 func (s *Store) GetSecret(ctx context.Context, name string) string {
 	var ct []byte
-	if err := s.DB.QueryRowContext(ctx, `SELECT ciphertext FROM secrets WHERE name = ?`, name).Scan(&ct); err != nil {
+	if err := s.Registry.QueryRowContext(ctx, `SELECT ciphertext FROM secrets WHERE name = ?`, name).Scan(&ct); err != nil {
 		return ""
 	}
 	plain, err := s.decrypt(ct)
@@ -372,7 +488,7 @@ func (s *Store) GetSecret(ctx context.Context, name string) string {
 // SecretNames lists stored key names.
 func (s *Store) SecretNames(ctx context.Context) map[string]bool {
 	out := map[string]bool{}
-	rows, err := s.DB.QueryContext(ctx, `SELECT name FROM secrets`)
+	rows, err := s.Registry.QueryContext(ctx, `SELECT name FROM secrets`)
 	if err != nil {
 		return out
 	}

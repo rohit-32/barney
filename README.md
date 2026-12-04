@@ -6,7 +6,8 @@ Self-hosted cold-outreach engine. One Go binary:
 - **eino** `compose.Graph` for the outreach heartbeat
 - **Enrich.so** for people, titles and email verification
 - **SMTP + IMAP** for sending and replies
-- **SQLite** (`modernc.org/sqlite`, CGO off) for state
+- **SQLite** (`modernc.org/sqlite`, CGO off) for state; each project has its
+  own workspace database, so projects never share companies or drafts
 - The dashboard is a **React + TanStack Query** app in `web/`, built by Vite
   and embedded in the binary. Echo serves it at `/`; no runtime Node.
 - **Assistant** dock on every screen: a separate chat agent that researches
@@ -31,8 +32,9 @@ openssl rand -base64 32          # paste into BARNEY_MASTER_KEY
 make build && make run           # dashboard + API on http://127.0.0.1:8080
 ```
 
-Modes: `MODE=all` (default), `api`, `worker`. Data lives in
-`data/barney.db`.
+Modes: `MODE=all` (default), `api`, `worker`. The registry lives in
+`data/barney.db`; extra projects live in `data/projects/<id>.db`. Switch
+projects from the sidebar dropdown; the heartbeat runs every project.
 
 ## Keys
 

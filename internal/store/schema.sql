@@ -1,21 +1,9 @@
 -- Applied idempotently at startup. No destructive migrations in v1.
-CREATE TABLE IF NOT EXISTS projects (
-  id          TEXT PRIMARY KEY,
-  name        TEXT NOT NULL DEFAULT '',
-  domain      TEXT NOT NULL DEFAULT '',
-  active      INTEGER NOT NULL DEFAULT 1,
-  created_at  TEXT NOT NULL
-);
-
+-- Per-project workspace schema. The registry (projects, secrets) lives in
+-- registry.sql and is opened separately.
 CREATE TABLE IF NOT EXISTS settings (
   key         TEXT PRIMARY KEY,
   value       TEXT NOT NULL,
-  updated_at  TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS secrets (
-  name        TEXT PRIMARY KEY,
-  ciphertext  BLOB NOT NULL,
   updated_at  TEXT NOT NULL
 );
 

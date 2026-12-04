@@ -109,7 +109,9 @@ func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agen
 	g.POST("/setup/complete", s.handleComplete)
 	g.POST("/discover", s.handleDiscover)
 	g.POST("/companies/import", s.handleImport)
+	g.GET("/projects", s.handleListProjects)
 	g.POST("/projects", s.handleNewProject)
+	g.POST("/projects/:id/activate", s.handleActivateProject)
 	g.POST("/mailboxes", s.handleAddMailbox)
 	g.POST("/mailboxes/:id/test", s.handleTestMailbox)
 	g.GET("/templates", s.handleListTemplates)
@@ -251,6 +253,22 @@ func (s *Server) handleImport(c *echo.Context) error {
 type projectRequest struct {
 	Name   string `json:"name"`
 	Domain string `json:"domain"`
+}
+
+func (s *Server) handleListProjects(c *echo.Context) error {
+	projects, err := s.Store.ListProjects(c.Request().Context())
+	if err != nil {
+		return bad(c, http.StatusInternalServerError, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]any{"projects": projects})
+}
+
+func (s *Server) handleActivateProject(c *echo.Context) error {
+	p, err := s.Svc.SwitchProject(c.Request().Context(), c.Param("id"))
+	if err != nil {
+		return bad(c, http.StatusNotFound, "project not found")
+	}
+	return c.JSON(http.StatusOK, map[string]any{"ok": true, "project": p})
 }
 
 func (s *Server) handleNewProject(c *echo.Context) error {

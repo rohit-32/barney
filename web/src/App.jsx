@@ -59,6 +59,11 @@ export default function App() {
     mutationFn: (vars) => api.request(vars.method || "POST", vars.path, vars.body),
     onSuccess: (data, vars) => {
       queryClient.invalidateQueries({ queryKey: ["state"] });
+      // Switching or creating a project changes the workspace, so the chat
+      // thread belongs to a different database.
+      if (vars.path && vars.path.includes("/projects")) {
+        queryClient.invalidateQueries({ queryKey: ["chat"] });
+      }
       if (vars.message) pushToast(vars.message);
       if (vars.onSuccess) vars.onSuccess(data);
     },
@@ -103,7 +108,18 @@ export default function App() {
           </div>
           <div className="project">
             <div className="plabel">Project</div>
-            <div className="pname">{S.project.name || "New project"}</div>
+            <select
+              className="pselect"
+              value={(S.projects || []).find((p) => p.active)?.id || ""}
+              onChange={(e) => {
+                act({ path: `/projects/${e.target.value}/activate`, message: "Project switched" });
+                setView("today");
+              }}
+            >
+              {(S.projects || []).map((p) => (
+                <option key={p.id} value={p.id}>{p.name || "Untitled"} — {p.domain || "no site"}</option>
+              ))}
+            </select>
             <div className="pdom">{S.project.domain || "no site yet"}</div>
             <button className="btn ghost sm" style={{ paddingLeft: 0, marginTop: ".3rem" }} onClick={() => openModal({ type: "project" })}>+ Add project</button>
           </div>

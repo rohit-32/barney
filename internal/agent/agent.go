@@ -140,13 +140,26 @@ func New(st *store.Store, search Searcher, people PeopleFinder, writer Writer, s
 	return a, nil
 }
 
-// Run executes exactly one action.
+// Run executes exactly one action against the agent's current store.
 func (a *Agent) Run(ctx context.Context) (*State, error) {
 	if a == nil || a.runnable == nil {
 		return nil, errors.New("agent: not initialised")
 	}
 	a.Store.RequeueStaleJobs(ctx)
 	return a.runnable.Invoke(ctx, &State{})
+}
+
+// RunWith executes one action against another project's store. The worker
+// serialises runs, so swapping the field is safe and lets one compiled graph
+// serve every project.
+func (a *Agent) RunWith(ctx context.Context, st *store.Store) (*State, error) {
+	if a == nil || a.runnable == nil {
+		return nil, errors.New("agent: not initialised")
+	}
+	previous := a.Store
+	a.Store = st
+	defer func() { a.Store = previous }()
+	return a.Run(ctx)
 }
 
 func (a *Agent) now() time.Time {

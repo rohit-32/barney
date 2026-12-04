@@ -40,6 +40,8 @@
   .project { margin: 0 .7rem .8rem; border: 1px solid var(--border); border-radius: 8px; padding: .55rem .6rem; font-size: .8rem; }
   .project .plabel { color: var(--muted); font-size: .62rem; text-transform: uppercase; letter-spacing: .07em; }
   .project .pname { font-weight: 600; margin-top: .1rem; }
+.project .pselect { width: 100%; margin-top: .15rem; background: var(--bg); color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px; padding: .28rem .3rem; font-size: .78rem; }
   .project .pdom { color: var(--muted); font-size: .72rem; }
   nav { padding: .2rem .5rem; flex: 1; overflow-y: auto; }
   nav button {

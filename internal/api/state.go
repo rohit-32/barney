@@ -37,6 +37,14 @@ type uiState struct {
 	NeedsYou     int             `json:"needsYou"`
 	Sending      store.Sending   `json:"sending"`
 	Capabilities uiCapabilities  `json:"capabilities"`
+	Projects     []uiProjectRef  `json:"projects"`
+}
+
+type uiProjectRef struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Domain string `json:"domain"`
+	Active bool   `json:"active"`
 }
 
 type uiCapabilities struct {
@@ -320,6 +328,13 @@ func (s *Server) buildState(ctx context.Context) (uiState, error) {
 	st.Signals = s.signals(ctx)
 	st.Integrations = s.integrations(ctx)
 	st.Capabilities = s.capabilities(ctx)
+	projects, _ := s.Store.ListProjects(ctx)
+	for _, p := range projects {
+		st.Projects = append(st.Projects, uiProjectRef{ID: p.ID, Name: p.Name, Domain: p.Domain, Active: p.Active})
+	}
+	if st.Projects == nil {
+		st.Projects = []uiProjectRef{}
+	}
 
 	events, _ := s.Store.RecentEvents(ctx, 12)
 	for _, e := range events {

@@ -109,7 +109,7 @@ func TestSecretsEncryptedAndJobConflict(t *testing.T) {
 		t.Fatalf("secret round trip: %q", got)
 	}
 	var raw []byte
-	if err := st.DB.QueryRowContext(ctx, `SELECT ciphertext FROM secrets WHERE name = ?`, "ENRICH_API_KEY").Scan(&raw); err != nil {
+	if err := st.Registry.QueryRowContext(ctx, `SELECT ciphertext FROM secrets WHERE name = ?`, "ENRICH_API_KEY").Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
 	if string(raw) == "secret-value" {
@@ -168,4 +168,59 @@ func TestEmptyStateShape(t *testing.T) {
 	if len(offers) != 0 || setup.Completed || !sending.RequireApproval {
 		t.Fatal("empty database must not fabricate demo data")
 	}
+}
+
+// Projects must be fully isolated: a company in A never appears in B, and
+// switching back restores A's workspace handle.
+func TestProjectsIsolateWorkspaces(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	first, err := st.ActiveProject(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.UpsertCompany(ctx, "acme.com", "Acme", "new"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(ctx, "icp", ICP{Industries: []string{"SaaS"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := st.NewProject(ctx, "Second", "second.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if companies, _ := st.ListCompanies(ctx); len(companies) != 0 {
+		t.Fatalf("new project must start empty, got %d companies", len(companies))
+	}
+	var icp ICP
+	_ = st.GetSetting(ctx, "icp", &icp)
+	if len(icp.Industries) != 0 {
+		t.Fatalf("new project inherited the ICP: %+v", icp)
+	}
+	if _, _, err := st.UpsertCompany(ctx, "beta.com", "Beta", "new"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := st.SwitchProject(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	companies, _ := st.ListCompanies(ctx)
+	if len(companies) != 1 || companies[0].Domain != "acme.com" {
+		t.Fatalf("project A workspace lost: %+v", companies)
+	}
+	_ = st.GetSetting(ctx, "icp", &icp)
+	if len(icp.Industries) != 1 {
+		t.Fatalf("project A settings lost: %+v", icp)
+	}
+	projects, _ := st.ListProjects(ctx)
+	if len(projects) != 2 {
+		t.Fatalf("want 2 projects, got %d", len(projects))
+	}
+	for _, p := range projects {
+		if p.Active != (p.ID == first.ID) {
+			t.Fatalf("active flag wrong: %+v", p)
+		}
+	}
+	_ = second
 }

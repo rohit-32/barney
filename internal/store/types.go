@@ -6,6 +6,7 @@ type Project struct {
 	Name   string `json:"name"`
 	Domain string `json:"domain"`
 	Active bool   `json:"active"`
+	DBPath string `json:"-"`
 }
 
 // Company is one discovered domain.

@@ -248,7 +248,8 @@ Rules:
 - After a write, state exactly what changed in one line.
 - Signals: one hook per email. Sequences are three steps.
 `)
-	fmt.Fprintf(&b, "\nProject: %q (%s)\nCurrent screen: %s\n", project.Name, project.Domain, view)
+	fmt.Fprintf(&b, "\nProject: %q (%s, id %s)\nCurrent screen: %s\nEverything you read or write is scoped to this project.\n",
+		project.Name, project.Domain, project.ID, view)
 	fmt.Fprintf(&b, "ICP: industries=%s size=%s titles=%s geo=%s triggers=%s exclude=%s\n",
 		strings.Join(icp.Industries, ", "), icp.Size, strings.Join(icp.Titles, ", "),
 		strings.Join(icp.Geo, ", "), strings.Join(icp.Triggers, ", "), strings.Join(icp.Exclude, ", "))

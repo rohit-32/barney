@@ -5,22 +5,48 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/oc-products/barney/internal/domain"
 )
 
-// ActiveProject returns the row the dashboard shows.
+// ActiveProject returns the project the dashboard shows.
 func (s *Store) ActiveProject(ctx context.Context) (Project, error) {
 	var p Project
 	var active int
-	err := s.DB.QueryRowContext(ctx, `SELECT id, name, domain, active FROM projects ORDER BY active DESC, created_at LIMIT 1`).
-		Scan(&p.ID, &p.Name, &p.Domain, &active)
+	err := s.Registry.QueryRowContext(ctx, `SELECT id, name, domain, active, db_path FROM projects
+		ORDER BY active DESC, created_at LIMIT 1`).
+		Scan(&p.ID, &p.Name, &p.Domain, &active, &p.DBPath)
 	if err != nil {
 		return p, err
 	}
 	p.Active = active == 1
+	if p.DBPath == "" {
+		p.DBPath = s.registryPath
+	}
 	return p, nil
+}
+
+// ListProjects returns every project, active first.
+func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
+	rows, err := s.Registry.QueryContext(ctx, `SELECT id, name, domain, active, db_path FROM projects ORDER BY active DESC, created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Project
+	for rows.Next() {
+		var p Project
+		var active int
+		if err := rows.Scan(&p.ID, &p.Name, &p.Domain, &active, &p.DBPath); err != nil {
+			return nil, err
+		}
+		p.Active = active == 1
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 // SaveProject updates the active project in place.
@@ -29,43 +55,102 @@ func (s *Store) SaveProject(ctx context.Context, name, dom string) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.ExecContext(ctx, `UPDATE projects SET name = ?, domain = ? WHERE id = ?`, name, dom, p.ID)
+	_, err = s.Registry.ExecContext(ctx, `UPDATE projects SET name = ?, domain = ? WHERE id = ?`, name, dom, p.ID)
 	return err
 }
 
-// NewProject creates and activates a project. v1 keeps one data set; the row
-// exists so setup state belongs to a named workspace.
+// NewProject creates a workspace database, activates it and returns the row.
+// The new project starts empty; callers then run setup against it.
 func (s *Store) NewProject(ctx context.Context, name, dom string) (Project, error) {
-	p := Project{ID: domain.NewID("p"), Name: name, Domain: dom, Active: true}
-	tx, err := s.DB.BeginTx(ctx, nil)
+	id := domain.NewID("p")
+	dbPath := filepath.Join(filepath.Dir(s.registryPath), "projects", id+".db")
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
+		return Project{}, err
+	}
+	p := Project{ID: id, Name: name, Domain: dom, Active: true, DBPath: dbPath}
+	tx, err := s.Registry.BeginTx(ctx, nil)
 	if err != nil {
-		return p, err
+		return Project{}, err
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `UPDATE projects SET active = 0`); err != nil {
-		return p, err
+		return Project{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO projects(id, name, domain, active, created_at) VALUES(?,?,?,1,?)`,
-		p.ID, p.Name, p.Domain, stamp(s.now())); err != nil {
-		return p, err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM settings WHERE key IN ('icp','offers','setup','product')`); err != nil {
-		return p, err
+	if _, err := tx.ExecContext(ctx, `INSERT INTO projects(id, name, domain, active, db_path, created_at) VALUES(?,?,?,1,?,?)`,
+		p.ID, p.Name, p.Domain, p.DBPath, stamp(s.now())); err != nil {
+		return Project{}, err
 	}
 	if err := tx.Commit(); err != nil {
+		return Project{}, err
+	}
+	if err := s.switchWorkspace(ctx, p.DBPath); err != nil {
+		return Project{}, err
+	}
+	return p, nil
+}
+
+// SwitchProject makes another project active. Its database is opened and the
+// previous handle closed, so callers keep using Store.DB as the workspace.
+func (s *Store) SwitchProject(ctx context.Context, id string) (Project, error) {
+	var p Project
+	var active int
+	err := s.Registry.QueryRowContext(ctx, `SELECT id, name, domain, active, db_path FROM projects WHERE id = ?`, id).
+		Scan(&p.ID, &p.Name, &p.Domain, &active, &p.DBPath)
+	if err != nil {
 		return p, err
 	}
-	if err := s.seedProjectSettings(ctx); err != nil {
+	p.Active = true
+	if _, err := s.Registry.ExecContext(ctx, `UPDATE projects SET active = CASE WHEN id = ? THEN 1 ELSE 0 END`, id); err != nil {
+		return p, err
+	}
+	if err := s.switchWorkspace(ctx, p.DBPath); err != nil {
 		return p, err
 	}
 	return p, nil
 }
 
-func (s *Store) seedProjectSettings(ctx context.Context) error {
-	_ = s.SetSetting(ctx, "icp", ICP{Industries: []string{}, Titles: []string{}, Geo: []string{}, Triggers: []string{}, Exclude: []string{}})
-	_ = s.SetSetting(ctx, "offers", []Offer{})
-	_ = s.SetSetting(ctx, "product", "")
-	return s.SetSetting(ctx, "setup", Setup{})
+// ProjectStore opens an independent handle for one project, for the background
+// worker. It shares the registry but never disturbs the API's active workspace.
+func (s *Store) ProjectStore(ctx context.Context, id string) (*Store, error) {
+	var p Project
+	err := s.Registry.QueryRowContext(ctx, `SELECT id, name, domain, active, db_path FROM projects WHERE id = ?`, id).
+		Scan(&p.ID, &p.Name, &p.Domain, new(int), &p.DBPath)
+	if err != nil {
+		return nil, err
+	}
+	if p.DBPath == "" {
+		p.DBPath = s.registryPath
+	}
+	db, err := openSQLite(p.DBPath)
+	if err != nil {
+		return nil, err
+	}
+	ns := &Store{
+		DB: db, Registry: s.Registry, Path: s.registryPath, registryPath: s.registryPath,
+		log: s.log, box: s.box, nowFn: s.nowFn,
+	}
+	if err := ns.migrateWorkspace(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := ns.seed(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return ns, nil
+}
+
+// switchWorkspace closes the current project database and opens another.
+func (s *Store) switchWorkspace(ctx context.Context, path string) error {
+	if s.workspaceDB != nil {
+		s.DB = s.Registry // detach before closing the old pool
+		_ = s.workspaceDB.Close()
+		s.workspaceDB = nil
+	}
+	if path == "" {
+		path = s.registryPath
+	}
+	return s.openWorkspace(ctx, path)
 }
 
 // -------------------------------------------------------------- companies

@@ -150,13 +150,26 @@ func main() {
 	run := func() {
 		runMu.Lock()
 		defer runMu.Unlock()
-		state, err := ag.Run(ctx)
-		if err != nil {
-			log.Warn("agent run", "error", err)
+		projects, err := st.ListProjects(ctx)
+		if err != nil || len(projects) == 0 {
+			log.Warn("agent run: no projects", "error", err)
 			return
 		}
-		if state != nil && !state.Paused {
-			log.Info("agent run", "action", state.Action, "reason", state.Reason)
+		for _, project := range projects {
+			projectStore, err := st.ProjectStore(ctx, project.ID)
+			if err != nil {
+				log.Warn("agent project open", "project", project.Name, "error", err)
+				continue
+			}
+			state, err := ag.RunWith(ctx, projectStore)
+			_ = projectStore.Close()
+			if err != nil {
+				log.Warn("agent run", "project", project.Name, "error", err)
+				continue
+			}
+			if state != nil && !state.Paused {
+				log.Info("agent run", "project", project.Name, "action", state.Action, "reason", state.Reason)
+			}
 		}
 	}
 	trigger := func() { go run() }

@@ -16,12 +16,12 @@ func (a *Agent) discover(ctx context.Context, s *State) (*State, error) {
 	if len(icp.Industries) == 0 {
 		s.Reason = "ICP has no industries"
 		s.Result = s.Reason
-		a.logEvent(ctx, "discovery", s.Reason, false)
+		a.noteOnce(ctx, "discovery", s.Reason)
 		return s, nil // keep the queued job for when setup is finished
 	}
 	if a.Search == nil {
 		s.Reason = "discovery: no search provider configured"
-		a.logEvent(ctx, "discovery", s.Reason, false)
+		a.noteOnce(ctx, "discovery", s.Reason)
 		return s, nil // keep the queued job for when a key is added
 	}
 	excludeWords := icp.Exclude
