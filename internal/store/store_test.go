@@ -224,3 +224,52 @@ func TestProjectsIsolateWorkspaces(t *testing.T) {
 	}
 	_ = second
 }
+
+func TestUpdateAndDeleteProject(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	first, err := st.ActiveProject(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.UpsertCompany(ctx, "acme.com", "Acme", "new"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteProject(ctx, first.ID); err == nil {
+		t.Fatal("the only project must not be deletable")
+	}
+
+	second, err := st.NewProject(ctx, "Second", "second.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := st.UpdateProject(ctx, second.ID, "Renamed", "Sells widgets")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Name != "Renamed" || p.Description != "Sells widgets" || !p.Active {
+		t.Fatalf("update lost fields: %+v", p)
+	}
+
+	// Deleting the active project falls back to the remaining workspace.
+	if err := st.DeleteProject(ctx, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	active, err := st.ActiveProject(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if active.ID != first.ID {
+		t.Fatalf("expected fallback to %s, got %s", first.ID, active.ID)
+	}
+	companies, _ := st.ListCompanies(ctx)
+	if len(companies) != 1 || companies[0].Domain != "acme.com" {
+		t.Fatalf("fallback workspace lost data: %+v", companies)
+	}
+	if projects, _ := st.ListProjects(ctx); len(projects) != 1 {
+		t.Fatalf("delete left %d projects", len(projects))
+	}
+	if err := st.DeleteProject(ctx, first.ID); err == nil {
+		t.Fatal("last project must stay")
+	}
+}

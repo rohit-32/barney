@@ -172,3 +172,47 @@ func TestLoginRefreshRotationAndLogout(t *testing.T) {
 		t.Fatalf("logged-out token must be rejected, got %d", afterRec.Code)
 	}
 }
+
+func TestProjectUpdateAndDeleteHTTP(t *testing.T) {
+	srv, h, token := testServer(t)
+	first, err := srv.Store.ActiveProject(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec := doRequest(h, token, http.MethodPatch, "/api/v1/projects/"+first.ID, `{"name":"Renamed","description":"Sells widgets"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update: %d %s", rec.Code, rec.Body.String())
+	}
+	var updated struct {
+		Project struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+		} `json:"project"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil {
+		t.Fatal(err)
+	}
+	if updated.Project.Name != "Renamed" || updated.Project.Description != "Sells widgets" {
+		t.Fatalf("unexpected project: %+v", updated.Project)
+	}
+
+	if rec := doRequest(h, token, http.MethodDelete, "/api/v1/projects/"+first.ID, ""); rec.Code != http.StatusBadRequest {
+		t.Fatalf("deleting the only project must be 400, got %d", rec.Code)
+	}
+
+	second, err := srv.Store.NewProject(context.Background(), "Second", "second.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := doRequest(h, token, http.MethodDelete, "/api/v1/projects/"+second.ID, ""); rec.Code != http.StatusOK {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
+	}
+	active, err := srv.Store.ActiveProject(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if active.ID != first.ID {
+		t.Fatalf("expected %s active after delete, got %s", first.ID, active.ID)
+	}
+}

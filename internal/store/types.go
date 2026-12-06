@@ -2,11 +2,12 @@ package store
 
 // Project is the single active workspace row.
 type Project struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Domain string `json:"domain"`
-	Active bool   `json:"active"`
-	DBPath string `json:"-"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Domain      string `json:"domain"`
+	Description string `json:"description"`
+	Active      bool   `json:"active"`
+	DBPath      string `json:"-"`
 }
 
 // Company is one discovered domain.

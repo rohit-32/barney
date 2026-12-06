@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS projects (
   id          TEXT PRIMARY KEY,
   name        TEXT NOT NULL DEFAULT '',
   domain      TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
   active      INTEGER NOT NULL DEFAULT 0,
   db_path     TEXT NOT NULL DEFAULT '',
   created_at  TEXT NOT NULL

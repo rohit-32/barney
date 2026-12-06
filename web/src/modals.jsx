@@ -161,6 +161,56 @@ function ProjectModal({ close }) {
   );
 }
 
+function ProjectEditModal({ close }) {
+  const { S, act, toast, setView } = useApp();
+  const active = (S.projects || []).find((p) => p.active) || {};
+  const only = (S.projects || []).length <= 1;
+  const [form, setForm] = useState({ name: S.project.name || "", description: S.project.description || "" });
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    if (!form.name.trim()) { toast("A project name is required"); return; }
+    setBusy(true);
+    const result = await act({
+      method: "PATCH",
+      path: `/projects/${active.id}`,
+      body: { name: form.name.trim(), description: form.description.trim() },
+      message: "Project updated"
+    });
+    setBusy(false);
+    if (result) close();
+  };
+
+  const remove = async () => {
+    if (only) { toast("The only project can't be deleted"); return; }
+    if (!confirming) { setConfirming(true); return; }
+    setBusy(true);
+    const result = await act({ method: "DELETE", path: `/projects/${active.id}`, message: "Project deleted" });
+    setBusy(false);
+    if (result) { setView("today"); close(); }
+  };
+
+  return (
+    <Shell title="Edit project" sub="The name and description identify this workspace. ICP, offers and sequences stay in Settings." onClose={close}
+      actions={<>
+        <button className="btn danger" style={{ marginRight: "auto" }} onClick={remove} disabled={busy || only}>
+          {confirming ? "Delete this project?" : "Delete project"}
+        </button>
+        <button className="btn primary" onClick={save} disabled={busy || !form.name.trim()}>Save changes</button>
+      </>}>
+      <Field label="Project name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+      <div className="field">
+        <label>Description</label>
+        <textarea style={{ minHeight: 80 }} value={form.description} placeholder="What this project sells, and to whom."
+          onChange={(e) => setForm({ ...form, description: e.target.value })} />
+      </div>
+      {only ? <div className="hint">The only project can't be deleted.</div> : null}
+      {confirming ? <div className="hint" style={{ color: "var(--danger)" }}>Deleting removes this workspace's leads, drafts and mailboxes. Click again to confirm.</div> : null}
+    </Shell>
+  );
+}
+
 function PreviewModal({ modal, close }) {
   const { S } = useApp();
   const tpl = S.templates.find((t) => t.id === modal.tplId);
@@ -240,6 +290,7 @@ export function ModalRoot({ modal, close }) {
     case "mailbox": return <MailboxModal close={close} />;
     case "import": return <ImportModal close={close} />;
     case "project": return <ProjectModal close={close} />;
+    case "project-edit": return <ProjectEditModal close={close} />;
     case "preview": return <PreviewModal modal={modal} close={close} />;
     case "editDraft": return <EditDraftModal modal={modal} close={close} />;
     case "editReply": return <EditReplyModal modal={modal} close={close} />;

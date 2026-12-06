@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"mime"
@@ -125,6 +127,8 @@ func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agen
 	g.GET("/projects", s.handleListProjects)
 	g.POST("/projects", s.handleNewProject)
 	g.POST("/projects/:id/activate", s.handleActivateProject)
+	g.PATCH("/projects/:id", s.handleUpdateProject)
+	g.DELETE("/projects/:id", s.handleDeleteProject)
 	g.POST("/mailboxes", s.handleAddMailbox)
 	g.POST("/mailboxes/:id/test", s.handleTestMailbox)
 	g.GET("/templates", s.handleListTemplates)
@@ -282,6 +286,34 @@ func (s *Server) handleActivateProject(c *echo.Context) error {
 		return bad(c, http.StatusNotFound, "project not found")
 	}
 	return c.JSON(http.StatusOK, map[string]any{"ok": true, "project": p})
+}
+
+func (s *Server) handleUpdateProject(c *echo.Context) error {
+	var req struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return bad(c, http.StatusBadRequest, "invalid json")
+	}
+	if strings.TrimSpace(req.Name) == "" {
+		return bad(c, http.StatusBadRequest, "project name is required")
+	}
+	p, err := s.Store.UpdateProject(c.Request().Context(), c.Param("id"), req.Name, req.Description)
+	if errors.Is(err, sql.ErrNoRows) {
+		return bad(c, http.StatusNotFound, "project not found")
+	}
+	if err != nil {
+		return bad(c, http.StatusInternalServerError, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]any{"ok": true, "project": p})
+}
+
+func (s *Server) handleDeleteProject(c *echo.Context) error {
+	if err := s.Store.DeleteProject(c.Request().Context(), c.Param("id")); err != nil {
+		return bad(c, http.StatusBadRequest, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleNewProject(c *echo.Context) error {

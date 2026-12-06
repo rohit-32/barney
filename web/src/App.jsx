@@ -157,7 +157,11 @@ export default function App() {
               ))}
             </select>
             <div className="pdom">{S.project.domain || "no site yet"}</div>
-            <button className="btn ghost sm" style={{ paddingLeft: 0, marginTop: ".3rem" }} onClick={() => openModal({ type: "project" })}>+ Add project</button>
+            {S.project.description ? <div className="pdesc">{S.project.description}</div> : null}
+            <div className="pactions">
+              <button className="btn ghost sm" onClick={() => openModal({ type: "project-edit" })}>Edit</button>
+              <button className="btn ghost sm" onClick={() => openModal({ type: "project" })}>+ Add</button>
+            </div>
           </div>
           <nav>
             <div className="grp">Workspace</div>

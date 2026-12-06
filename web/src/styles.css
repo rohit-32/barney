@@ -43,6 +43,10 @@
 .project .pselect { width: 100%; margin-top: .15rem; background: var(--bg); color: var(--text);
   border: 1px solid var(--border); border-radius: 6px; padding: .28rem .3rem; font-size: .78rem; }
   .project .pdom { color: var(--muted); font-size: .72rem; }
+  .project .pdesc { color: var(--muted); font-size: .7rem; margin-top: .15rem; line-height: 1.3;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .project .pactions { display: flex; gap: .35rem; margin-top: .3rem; }
+  .project .pactions .btn { padding: .15rem .35rem; }
   nav { padding: .2rem .5rem; flex: 1; overflow-y: auto; }
   nav button {
     width: 100%; text-align: left; background: none; border: 0; border-radius: 7px;

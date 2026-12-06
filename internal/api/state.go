@@ -41,10 +41,11 @@ type uiState struct {
 }
 
 type uiProjectRef struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Domain string `json:"domain"`
-	Active bool   `json:"active"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Domain      string `json:"domain"`
+	Description string `json:"description"`
+	Active      bool   `json:"active"`
 }
 
 type uiCapabilities struct {
@@ -57,8 +58,9 @@ type uiCapabilities struct {
 }
 
 type uiProject struct {
-	Name   string `json:"name"`
-	Domain string `json:"domain"`
+	Name        string `json:"name"`
+	Domain      string `json:"domain"`
+	Description string `json:"description"`
 }
 
 type uiMailbox struct {
@@ -200,7 +202,7 @@ func (s *Server) buildState(ctx context.Context) (uiState, error) {
 		Onboarded: setup.Completed,
 		SetupStep: setup.Step,
 		Paused:    sending.Paused,
-		Project:   uiProject{Name: project.Name, Domain: project.Domain},
+		Project:   uiProject{Name: project.Name, Domain: project.Domain, Description: project.Description},
 		ICP:       icp,
 		Offers:    offers,
 		Sending:   sending,
@@ -330,7 +332,7 @@ func (s *Server) buildState(ctx context.Context) (uiState, error) {
 	st.Capabilities = s.capabilities(ctx)
 	projects, _ := s.Store.ListProjects(ctx)
 	for _, p := range projects {
-		st.Projects = append(st.Projects, uiProjectRef{ID: p.ID, Name: p.Name, Domain: p.Domain, Active: p.Active})
+		st.Projects = append(st.Projects, uiProjectRef{ID: p.ID, Name: p.Name, Domain: p.Domain, Description: p.Description, Active: p.Active})
 	}
 	if st.Projects == nil {
 		st.Projects = []uiProjectRef{}

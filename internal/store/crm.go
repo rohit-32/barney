@@ -16,9 +16,9 @@ import (
 func (s *Store) ActiveProject(ctx context.Context) (Project, error) {
 	var p Project
 	var active int
-	err := s.Registry.QueryRowContext(ctx, `SELECT id, name, domain, active, db_path FROM projects
+	err := s.Registry.QueryRowContext(ctx, `SELECT id, name, domain, description, active, db_path FROM projects
 		ORDER BY active DESC, created_at LIMIT 1`).
-		Scan(&p.ID, &p.Name, &p.Domain, &active, &p.DBPath)
+		Scan(&p.ID, &p.Name, &p.Domain, &p.Description, &active, &p.DBPath)
 	if err != nil {
 		return p, err
 	}
@@ -31,7 +31,7 @@ func (s *Store) ActiveProject(ctx context.Context) (Project, error) {
 
 // ListProjects returns every project, active first.
 func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
-	rows, err := s.Registry.QueryContext(ctx, `SELECT id, name, domain, active, db_path FROM projects ORDER BY active DESC, created_at`)
+	rows, err := s.Registry.QueryContext(ctx, `SELECT id, name, domain, description, active, db_path FROM projects ORDER BY active DESC, created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +40,7 @@ func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
 	for rows.Next() {
 		var p Project
 		var active int
-		if err := rows.Scan(&p.ID, &p.Name, &p.Domain, &active, &p.DBPath); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Domain, &p.Description, &active, &p.DBPath); err != nil {
 			return nil, err
 		}
 		p.Active = active == 1
@@ -57,6 +57,84 @@ func (s *Store) SaveProject(ctx context.Context, name, dom string) error {
 	}
 	_, err = s.Registry.ExecContext(ctx, `UPDATE projects SET name = ?, domain = ? WHERE id = ?`, name, dom, p.ID)
 	return err
+}
+
+// UpdateProject edits a project's display name and description.
+func (s *Store) UpdateProject(ctx context.Context, id, name, description string) (Project, error) {
+	res, err := s.Registry.ExecContext(ctx, `UPDATE projects SET name = ?, description = ? WHERE id = ?`,
+		strings.TrimSpace(name), strings.TrimSpace(description), id)
+	if err != nil {
+		return Project{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Project{}, sql.ErrNoRows
+	}
+	return s.projectByID(ctx, id)
+}
+
+// DeleteProject removes a project and its workspace file. Deleting the active
+// project activates the oldest remaining one first. The last project cannot be
+// deleted because the dashboard always needs a workspace.
+func (s *Store) DeleteProject(ctx context.Context, id string) error {
+	var p Project
+	var active int
+	err := s.Registry.QueryRowContext(ctx, `SELECT id, name, domain, description, active, db_path FROM projects WHERE id = ?`, id).
+		Scan(&p.ID, &p.Name, &p.Domain, &p.Description, &active, &p.DBPath)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("project not found")
+	}
+	if err != nil {
+		return err
+	}
+	var total int
+	if err := s.Registry.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects`).Scan(&total); err != nil {
+		return err
+	}
+	if total <= 1 {
+		return fmt.Errorf("cannot delete the only project")
+	}
+	if active == 1 {
+		var nextID, nextPath string
+		if err := s.Registry.QueryRowContext(ctx,
+			`SELECT id, db_path FROM projects WHERE id != ? ORDER BY created_at LIMIT 1`, id).
+			Scan(&nextID, &nextPath); err != nil {
+			return err
+		}
+		if err := s.switchWorkspace(ctx, nextPath); err != nil {
+			return err
+		}
+		if _, err := s.Registry.ExecContext(ctx,
+			`UPDATE projects SET active = CASE WHEN id = ? THEN 1 ELSE 0 END`, nextID); err != nil {
+			return err
+		}
+	}
+	if _, err := s.Registry.ExecContext(ctx, `DELETE FROM projects WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if p.DBPath != "" && p.DBPath != s.registryPath {
+		if err := os.Remove(p.DBPath); err != nil && !os.IsNotExist(err) {
+			s.log.Warn("project file not removed", "path", p.DBPath, "error", err)
+		}
+		_ = os.Remove(p.DBPath + "-wal")
+		_ = os.Remove(p.DBPath + "-shm")
+	}
+	return nil
+}
+
+// projectByID loads one project row.
+func (s *Store) projectByID(ctx context.Context, id string) (Project, error) {
+	var p Project
+	var active int
+	err := s.Registry.QueryRowContext(ctx, `SELECT id, name, domain, description, active, db_path FROM projects WHERE id = ?`, id).
+		Scan(&p.ID, &p.Name, &p.Domain, &p.Description, &active, &p.DBPath)
+	if err != nil {
+		return p, err
+	}
+	p.Active = active == 1
+	if p.DBPath == "" {
+		p.DBPath = s.registryPath
+	}
+	return p, nil
 }
 
 // NewProject creates a workspace database, activates it and returns the row.
@@ -94,8 +172,8 @@ func (s *Store) NewProject(ctx context.Context, name, dom string) (Project, erro
 func (s *Store) SwitchProject(ctx context.Context, id string) (Project, error) {
 	var p Project
 	var active int
-	err := s.Registry.QueryRowContext(ctx, `SELECT id, name, domain, active, db_path FROM projects WHERE id = ?`, id).
-		Scan(&p.ID, &p.Name, &p.Domain, &active, &p.DBPath)
+	err := s.Registry.QueryRowContext(ctx, `SELECT id, name, domain, description, active, db_path FROM projects WHERE id = ?`, id).
+		Scan(&p.ID, &p.Name, &p.Domain, &p.Description, &active, &p.DBPath)
 	if err != nil {
 		return p, err
 	}
@@ -113,8 +191,8 @@ func (s *Store) SwitchProject(ctx context.Context, id string) (Project, error) {
 // worker. It shares the registry but never disturbs the API's active workspace.
 func (s *Store) ProjectStore(ctx context.Context, id string) (*Store, error) {
 	var p Project
-	err := s.Registry.QueryRowContext(ctx, `SELECT id, name, domain, active, db_path FROM projects WHERE id = ?`, id).
-		Scan(&p.ID, &p.Name, &p.Domain, new(int), &p.DBPath)
+	err := s.Registry.QueryRowContext(ctx, `SELECT id, name, domain, description, active, db_path FROM projects WHERE id = ?`, id).
+		Scan(&p.ID, &p.Name, &p.Domain, &p.Description, new(int), &p.DBPath)
 	if err != nil {
 		return nil, err
 	}

@@ -134,7 +134,7 @@ func (s *Store) migrateRegistry(ctx context.Context) error {
 	if _, err := s.Registry.ExecContext(ctx, string(raw)); err != nil {
 		return fmt.Errorf("store: registry migrate: %w", err)
 	}
-	hasPath := false
+	hasPath, hasDescription := false, false
 	rows, err := s.Registry.QueryContext(ctx, `PRAGMA table_info(projects)`)
 	if err != nil {
 		return err
@@ -151,10 +151,18 @@ func (s *Store) migrateRegistry(ctx context.Context) error {
 		if name == "db_path" {
 			hasPath = true
 		}
+		if name == "description" {
+			hasDescription = true
+		}
 	}
 	rows.Close()
 	if !hasPath {
 		if _, err := s.Registry.ExecContext(ctx, `ALTER TABLE projects ADD COLUMN db_path TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	if !hasDescription {
+		if _, err := s.Registry.ExecContext(ctx, `ALTER TABLE projects ADD COLUMN description TEXT NOT NULL DEFAULT ''`); err != nil {
 			return err
 		}
 	}
