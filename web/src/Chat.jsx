@@ -21,12 +21,19 @@ export default function Chat() {
   const [draft, setDraft] = useState("");
   const scroller = useRef(null);
 
-  const thread = useQuery({ queryKey: ["chat"], queryFn: api.chatThread, enabled: !!S.capabilities?.chat });
+  const activeID = (S.projects || []).find((p) => p.active)?.id || "";
+  // The thread is per workspace, so the active project is part of the key: a
+  // switch must never show the previous project's messages.
+  const thread = useQuery({
+    queryKey: ["chat", activeID],
+    queryFn: api.chatThread,
+    enabled: !!S.capabilities?.chat
+  });
 
   const send = useMutation({
     mutationFn: (message) => api.chat(message, view),
     onSuccess: (reply) => {
-      queryClient.invalidateQueries({ queryKey: ["chat"] });
+      queryClient.invalidateQueries({ queryKey: ["chat", activeID] });
       queryClient.invalidateQueries({ queryKey: ["state"] });
       reply.tool_runs?.forEach((run) => {
         if (run.name === "open_mailbox_form") openModal({ type: "mailbox" });
@@ -39,7 +46,7 @@ export default function Chat() {
   const undo = useMutation({
     mutationFn: (id) => api.chatUndo(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["chat"] });
+      queryClient.invalidateQueries({ queryKey: ["chat", activeID] });
       queryClient.invalidateQueries({ queryKey: ["state"] });
       toast("Change reverted");
     },
@@ -80,9 +87,11 @@ export default function Chat() {
     <aside className="chat">
       <header>
         <b>Assistant</b>
-        <span className="tiny muted">{S.project.name || "project"}{S.capabilities?.browser === "http" ? " · no browser" : " · " + (S.capabilities?.browser || "")}</span>
+        <span className="tiny muted" title="The assistant only sees this project">
+          only {S.project.domain || S.project.name || "this project"}
+        </span>
         <span style={{ flex: 1 }} />
-        <button className="btn ghost sm" onClick={() => thread.data && api.chatClear().then(() => queryClient.invalidateQueries({ queryKey: ["chat"] }))} title="Start over">Clear</button>
+        <button className="btn ghost sm" title="Start over" onClick={() => api.chatClear().then(() => queryClient.invalidateQueries({ queryKey: ["chat", activeID] }))}>Clear</button>
         <button className="btn ghost sm" onClick={() => setOpen(false)} title="Close" aria-label="Close assistant">×</button>
       </header>
 

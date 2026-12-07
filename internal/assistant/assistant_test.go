@@ -179,3 +179,25 @@ func TestEveryToolHasSchemaAndDescription(t *testing.T) {
 		}
 	}
 }
+
+// The prompt must pin the active project so the model never asks which one.
+func TestSystemPromptPinsTheActiveProject(t *testing.T) {
+	ctx := context.Background()
+	a, st := testAssistant(t, nil)
+	active, err := st.ActiveProject(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpdateProject(ctx, active.ID, "Acme Workspace", "Sells widgets"); err != nil {
+		t.Fatal(err)
+	}
+	prompt := a.systemPrompt(ctx, "today")
+	for _, want := range []string{"Acme Workspace", "do not ask which project"} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt is missing %q:\n%s", want, prompt)
+		}
+	}
+	if strings.Contains(prompt, "other projects") && !strings.Contains(prompt, "never mention other projects") {
+		t.Fatal("prompt must forbid talking about other projects")
+	}
+}

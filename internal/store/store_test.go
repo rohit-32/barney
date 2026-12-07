@@ -297,3 +297,132 @@ func TestChildStoreCloseKeepsParentUsable(t *testing.T) {
 		t.Fatalf("parent workspace unusable: %v", err)
 	}
 }
+
+// Projects created on a legacy install all pointed at the registry file, so a
+// switch showed the same workspace. Each extra project must get its own file.
+func TestSharedWorkspaceRowsAreSplit(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "barney.db")
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 1)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	st, err := Open(ctx, path, key, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+
+	// Simulate the legacy install: two rows sharing the registry file.
+	if _, err := st.Registry.ExecContext(ctx,
+		`INSERT INTO projects(id, name, domain, active, db_path, created_at) VALUES(?,?,?,?,?,?)`,
+		"p_legacy_two", "Second", "second.com", 0, path, "2099-01-01T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.UpsertCompany(ctx, "acme.com", "Acme", "new"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err = Open(ctx, path, key, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	projects, err := st.ListProjects(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, p := range projects {
+		if p.DBPath == "" {
+			t.Fatalf("project %s has no workspace path", p.ID)
+		}
+		if seen[p.DBPath] {
+			t.Fatalf("projects still share %s", p.DBPath)
+		}
+		seen[p.DBPath] = true
+	}
+
+	// Switching to the split project shows an empty workspace, not the shared rows.
+	var second string
+	for _, p := range projects {
+		if p.ID == "p_legacy_two" {
+			second = p.ID
+		}
+	}
+	if second == "" {
+		t.Fatal("second project missing")
+	}
+	if _, err := st.SwitchProject(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	if companies, _ := st.ListCompanies(ctx); len(companies) != 0 {
+		t.Fatalf("split workspace inherited %d companies", len(companies))
+	}
+}
+
+// The active project is where the operator works, so it keeps the shared
+// workspace; the inactive rows are the ones that get fresh empty files.
+func TestActiveProjectKeepsSharedWorkspace(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "barney.db")
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 3)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	st, err := Open(ctx, path, key, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, err := st.ActiveProject(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(ctx, "icp", ICP{Industries: []string{"Fintech"}}); err != nil {
+		t.Fatal(err)
+	}
+	// Two inactive rows share the file, as a legacy install produced.
+	for i, id := range []string{"p_other_one", "p_other_two"} {
+		if _, err := st.Registry.ExecContext(ctx,
+			`INSERT INTO projects(id, name, domain, active, db_path, created_at) VALUES(?,?,?,?,?,?)`,
+			id, id, id+".com", 0, path, "2099-01-0"+string(rune('1'+i))+"T00:00:00Z"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err = Open(ctx, path, key, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	kept, err := st.ActiveProject(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.ID != active.ID {
+		t.Fatalf("active project changed: %s -> %s", active.ID, kept.ID)
+	}
+	var icp ICP
+	if err := st.GetSetting(ctx, "icp", &icp); err != nil || len(icp.Industries) != 1 || icp.Industries[0] != "Fintech" {
+		t.Fatalf("active workspace lost its settings: %+v %v", icp, err)
+	}
+	for _, id := range []string{"p_other_one", "p_other_two"} {
+		var dbPath string
+		if err := st.Registry.QueryRowContext(ctx, `SELECT db_path FROM projects WHERE id = ?`, id).Scan(&dbPath); err != nil {
+			t.Fatal(err)
+		}
+		if dbPath == path {
+			t.Fatalf("%s still shares the active workspace", id)
+		}
+	}
+}

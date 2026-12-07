@@ -169,9 +169,21 @@ func (s *Store) migrateRegistry(ctx context.Context) error {
 			return err
 		}
 	}
-	// Legacy rows and the default project keep their workspace in the registry
-	// file itself.
-	if _, err := s.Registry.ExecContext(ctx, `UPDATE projects SET db_path = ? WHERE db_path = ''`, s.registryPath); err != nil {
+	// A legacy row with no path keeps its workspace in the registry file; the
+	// oldest such project (usually the only one) is that legacy install. Every
+	// other project must get its own file, or switching projects would show the
+	// same companies and settings and the worker would run one workspace four
+	// times.
+	// The active project is the one the operator is working in, so it keeps the
+	// existing workspace; otherwise the oldest project does.
+	if _, err := s.Registry.ExecContext(ctx,
+		`UPDATE projects SET db_path = ? WHERE db_path = '' AND id = COALESCE(
+			(SELECT id FROM projects WHERE active = 1 AND db_path = '' ORDER BY created_at LIMIT 1),
+			(SELECT id FROM projects WHERE db_path = '' ORDER BY created_at LIMIT 1))`,
+		s.registryPath); err != nil {
+		return err
+	}
+	if err := s.splitSharedWorkspaces(ctx); err != nil {
 		return err
 	}
 	var n int
@@ -194,6 +206,81 @@ func (s *Store) migrateRegistry(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// splitSharedWorkspaces gives every extra project its own workspace file when
+// several rows still point at the registry database. Without this a project
+// switch is a no-op: the assistant, the dashboard and the worker all read the
+// same companies and settings under different names.
+func (s *Store) splitSharedWorkspaces(ctx context.Context) error {
+	var n int
+	if err := s.Registry.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM projects WHERE db_path = ?`, s.registryPath).Scan(&n); err != nil {
+		return err
+	}
+	if n <= 1 {
+		return nil
+	}
+	rows, err := s.Registry.QueryContext(ctx,
+		`SELECT id FROM projects WHERE db_path = ? AND id != COALESCE(
+			(SELECT id FROM projects WHERE active = 1 AND db_path = ? ORDER BY created_at LIMIT 1),
+			(SELECT id FROM projects WHERE db_path = ? ORDER BY created_at LIMIT 1))`,
+		s.registryPath, s.registryPath, s.registryPath)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if len(ids) == 0 {
+		return nil
+	}
+	dir := filepath.Join(filepath.Dir(s.registryPath), "projects")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	// Snapshot before moving data out of the shared file.
+	if err := snapshot(s.registryPath, filepath.Join(filepath.Dir(s.registryPath), "backups"), "pre-split"); err != nil {
+		s.log.Warn("pre-split snapshot failed", "error", err)
+	}
+	for _, id := range ids {
+		path := filepath.Join(dir, id+".db")
+		if err := s.freshWorkspace(ctx, path); err != nil {
+			return fmt.Errorf("store: split workspace %s: %w", id, err)
+		}
+		if _, err := s.Registry.ExecContext(ctx, `UPDATE projects SET db_path = ? WHERE id = ?`, path, id); err != nil {
+			return err
+		}
+		s.log.Info("project workspace split", "project", id, "path", path)
+	}
+	return nil
+}
+
+// freshWorkspace creates an empty workspace database for a project that was
+// sharing the registry file. The shared rows stay with the oldest project, so
+// no company, draft or mailbox is duplicated across projects.
+func (s *Store) freshWorkspace(ctx context.Context, path string) error {
+	if _, err := os.Stat(path); err == nil {
+		return nil // already split on an earlier boot
+	}
+	db, err := openSQLite(path)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	ws := &Store{DB: db, Registry: s.Registry, Path: s.registryPath, registryPath: s.registryPath,
+		log: s.log, box: s.box, nowFn: s.nowFn}
+	if err := ws.migrateWorkspace(ctx); err != nil {
+		return err
+	}
+	return ws.seed(ctx)
 }
 
 // openWorkspace applies the workspace schema to a project database and seeds
