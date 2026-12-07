@@ -56,7 +56,7 @@ export default function Chat() {
   const messages = thread.data?.messages || [];
   useEffect(() => {
     if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
-  }, [messages.length, send.isPending]);
+  }, [messages.length, send.isPending, send.variables]);
 
   const chips = useMemo(() => OPENERS[view] || OPENERS.today, [view]);
   const enabled = !!S.capabilities?.chat;
@@ -122,6 +122,9 @@ export default function Chat() {
                 ) : null}
               </div>
             ))}
+            {send.isPending && send.variables ? (
+              <div className="chat-msg user"><div className="who">You</div><div className="body">{send.variables}</div></div>
+            ) : null}
             {send.isPending ? <div className="chat-msg assistant"><div className="who">Barney</div><div className="body muted">Thinking…</div></div> : null}
             {send.data?.undo?.length ? (
               <div className="chips" style={{ padding: "0 .9rem .4rem" }}>
