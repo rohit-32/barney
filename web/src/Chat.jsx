@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { useApp } from "./ctx";
+import MD from "./md.jsx";
 
 const OPENERS = {
   setup: ["Review my ICP", "Suggest three offers", "Change the target industries"],
@@ -114,7 +115,7 @@ export default function Chat() {
             ) : messages.map((m) => (
               <div className={`chat-msg ${m.role}`} key={m.id}>
                 <div className="who">{m.role === "user" ? "You" : "Barney"}</div>
-                <div className="body">{m.content}</div>
+                <div className="body">{m.role === "user" ? m.content : <MD text={m.content} />}</div>
                 {m.tool_calls?.length ? (
                   <div className="chips">
                     {m.tool_calls.map((c, i) => <span className="tag" key={i}>{c.name} · {c.summary}</span>)}
