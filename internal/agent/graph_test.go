@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/oc-products/barney/internal/store"
 )
@@ -42,6 +43,9 @@ func TestDiscoverNodeWithFakeSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Pin the clock: the default guards keep quiet hours 22:00-07:00, and this
+	// test asserts discovery, which any real wall clock could suppress.
+	a.Now = func() time.Time { return time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC) }
 	state, err := a.Run(ctx)
 	if err != nil {
 		t.Fatal(err)
