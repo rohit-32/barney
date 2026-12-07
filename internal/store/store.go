@@ -57,6 +57,9 @@ type Store struct {
 
 	registryPath string
 	workspaceDB  *sql.DB // nil when the active project shares the registry file
+	// ownsRegistry is false for child stores made by ProjectStore: they share
+	// the parent's registry handle and must never close it.
+	ownsRegistry bool
 	log          *slog.Logger
 	box          cipher.AEAD
 	nowFn        func() time.Time
@@ -83,7 +86,7 @@ func Open(ctx context.Context, path string, key []byte, log *slog.Logger) (*Stor
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{Registry: registry, DB: registry, Path: path, registryPath: path, log: log, nowFn: Now}
+	s := &Store{Registry: registry, DB: registry, Path: path, registryPath: path, ownsRegistry: true, log: log, nowFn: Now}
 	if len(key) != 32 {
 		registry.Close()
 		return nil, fmt.Errorf("store: master key must be 32 bytes (got %d)", len(key))
@@ -226,7 +229,9 @@ func (s *Store) migrateWorkspace(ctx context.Context) error {
 	return nil
 }
 
-// Close releases the registry and the active workspace handle.
+// Close releases the active workspace handle and, for a root store, the
+// registry. Child stores from ProjectStore share the parent's registry handle,
+// so they close only their own workspace.
 func (s *Store) Close() error {
 	if s == nil || s.closed {
 		return nil
@@ -234,6 +239,10 @@ func (s *Store) Close() error {
 	s.closed = true
 	if s.workspaceDB != nil {
 		_ = s.workspaceDB.Close()
+		s.workspaceDB = nil
+	}
+	if !s.ownsRegistry {
+		return nil
 	}
 	return s.Registry.Close()
 }

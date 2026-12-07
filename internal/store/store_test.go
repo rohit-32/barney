@@ -273,3 +273,27 @@ func TestUpdateAndDeleteProject(t *testing.T) {
 		t.Fatal("last project must stay")
 	}
 }
+
+// The worker opens child stores per project and closes them. That must not
+// close the shared registry handle that the API keeps using.
+func TestChildStoreCloseKeepsParentUsable(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	p, err := st.ActiveProject(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := st.ProjectStore(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Close(); err != nil {
+		t.Fatalf("child close: %v", err)
+	}
+	if _, err := st.ListProjects(ctx); err != nil {
+		t.Fatalf("parent registry closed with the child: %v", err)
+	}
+	if _, err := st.ListCompanies(ctx); err != nil {
+		t.Fatalf("parent workspace unusable: %v", err)
+	}
+}
