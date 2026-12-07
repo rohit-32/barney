@@ -55,6 +55,10 @@ type uiCapabilities struct {
 	DataForSEO  bool   `json:"dataforseo"`
 	LLM         string `json:"llm"`
 	ChatEnabled bool   `json:"chat"`
+	// ModelProvider and Model are the operator's saved choice, empty when the
+	// install is still on the boot-time default.
+	ModelProvider string `json:"model_provider"`
+	Model         string `json:"model"`
 }
 
 type uiProject struct {
@@ -457,6 +461,10 @@ func (s *Server) capabilities(ctx context.Context) uiCapabilities {
 	// may deliberately point at CommandCode while Anthropic is also configured.
 	caps.LLM = s.ModelName
 	caps.ChatEnabled = s.Assistant != nil && s.Assistant.Enabled()
+	if choice := s.savedModel(ctx); choice.Provider != "" {
+		caps.ModelProvider = choice.Provider
+		caps.Model = choice.Model
+	}
 	return caps
 }
 

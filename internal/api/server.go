@@ -53,6 +53,10 @@ type Server struct {
 	// actual clients, so the UI never has to guess from key presence.
 	BrowserName string
 	ModelName   string
+
+	// Model is the live model slot. Setting a model swaps it in place, so the
+	// writer, the assistant and the agent pick it up without a restart.
+	Model *llm.Switch
 }
 
 // New builds the HTTP surface: the embedded React dashboard and tracker on /,
@@ -146,6 +150,8 @@ func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agen
 	g.PATCH("/signals/:code", s.handleSignal)
 	g.POST("/integrations/:name/test", s.handleTestIntegration)
 	g.POST("/integrations/:name", s.handleSetIntegration)
+	g.GET("/models", s.handleModels)
+	g.PUT("/model", s.handleSetModel)
 	g.PUT("/pause", s.handlePause)
 	g.POST("/chat", s.handleChat)
 	g.GET("/chat/thread", s.handleChatThread)
@@ -707,21 +713,19 @@ func (s *Server) testIntegration(ctx context.Context, name, key string) (string,
 		}
 		return "ok", nil
 	case "OPENAI_API_KEY", "COMMANDCODE_API_KEY":
-		base := "https://api.openai.com/v1"
-		if name == "COMMANDCODE_API_KEY" {
-			base = firstNonEmpty(s.env("COMMANDCODE_BASE_URL"), "https://api.commandcode.ai/v1")
+		// The /models catalogue is public on CommandCode, so it cannot validate
+		// a key. Send one cheap completion instead, which returns 401 on a bad
+		// key and proves the model and the endpoint actually work.
+		provider := llm.ProviderFor(name)
+		model := firstNonEmpty(s.defaultModel(ctx, provider), llm.DefaultModel(provider))
+		client := llm.New(provider, key, model, llm.BaseURL(provider), s.HTTP)
+		if client == nil {
+			return "", fmt.Errorf("%s: unsupported provider", name)
 		}
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/models", nil)
-		req.Header.Set("authorization", "Bearer "+key)
-		res, err := s.HTTP.Do(req)
-		if err != nil {
+		if _, err := client.Complete(ctx, "Reply with ok.", "ok"); err != nil {
 			return "", err
 		}
-		defer res.Body.Close()
-		if res.StatusCode >= 300 {
-			return "", fmt.Errorf("%s: %d", name, res.StatusCode)
-		}
-		return "ok", nil
+		return "ok · " + model, nil
 	default:
 		return "", fmt.Errorf("unknown integration %s", name)
 	}

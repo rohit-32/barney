@@ -40,7 +40,7 @@ func env(key string) string { return strings.TrimSpace(os.Getenv(key)) }
 
 // modelClient prefers an explicit provider, then whichever key is present in
 // the environment or the encrypted store. No key means nil, and the writer
-// uses its deterministic fallback.
+// uses its deterministic fallback. A saved dashboard choice wins over both.
 func modelClient(ctx context.Context, st *store.Store) llm.Client {
 	get := func(name string) string { return st.EnvOrSecret(ctx, name) }
 	// Dev-only: BARNEY_MOCK_MODEL=1 gives the assistant a scripted model so the
@@ -52,28 +52,17 @@ func modelClient(ctx context.Context, st *store.Store) llm.Client {
 			{Text: "Mock model: tools are wired. Add a real Anthropic or OpenAI key in Settings for actual answers."},
 		}}
 	}
-	provider := strings.ToLower(env("LLM_PROVIDER"))
-	key := env("LLM_API_KEY")
-	if key == "" {
-		switch provider {
-		case "openai":
-			key = get("OPENAI_API_KEY")
-		case "commandcode":
-			key = get("COMMANDCODE_API_KEY")
-		case "anthropic":
-			key = get("ANTHROPIC_API_KEY")
-		default:
-			switch {
-			case get("ANTHROPIC_API_KEY") != "":
-				provider, key = "anthropic", get("ANTHROPIC_API_KEY")
-			case get("OPENAI_API_KEY") != "":
-				provider, key = "openai", get("OPENAI_API_KEY")
-			case get("COMMANDCODE_API_KEY") != "":
-				provider, key = "commandcode", get("COMMANDCODE_API_KEY")
-			}
-		}
+	// The dashboard's saved provider + model is authoritative; otherwise the
+	// environment decides, then key presence.
+	provider, model := strings.ToLower(env("LLM_PROVIDER")), env("LLM_MODEL")
+	var saved struct {
+		Provider string `json:"provider"`
+		Model    string `json:"model"`
 	}
-	return llm.New(provider, key, env("LLM_MODEL"), env("LLM_BASE_URL"), nil)
+	if err := st.GetSetting(ctx, "llm_model", &saved); err == nil && saved.Provider != "" {
+		provider, model = saved.Provider, saved.Model
+	}
+	return llm.Resolve(get, provider, model)
 }
 
 func heartbeat() time.Duration {
@@ -127,7 +116,7 @@ func main() {
 	}
 	defer st.Close()
 
-	model := modelClient(ctx, st)
+	model := llm.NewSwitch(modelClient(ctx, st))
 	enrichKey := st.EnvOrSecret(ctx, "ENRICH_API_KEY")
 	var enrichClient *enrich.Client
 	if enrichKey != "" {
@@ -215,6 +204,12 @@ func main() {
 		handler.ModelName = model.Name()
 	}
 	handler.Assistant = chat
+	handler.Model = model
+	if name := model.Name(); name != "" {
+		log.Info("model ready", "model", name)
+	} else {
+		log.Warn("no model configured: writer and assistant use the deterministic fallback; add a key in Settings")
+	}
 	log.Info("api listening", "addr", cfg.BindAddr)
 	if err := (echo.StartConfig{Address: cfg.BindAddr, HideBanner: true}).Start(ctx, srv); err != nil {
 		log.Error("api stopped", "error", err)

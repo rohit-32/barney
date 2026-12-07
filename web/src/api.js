@@ -93,6 +93,8 @@ export const api = {
   signal: (code, status) => request("PATCH", `/signals/${code}`, { status }),
   testIntegration: (name) => request("POST", `/integrations/${name}/test`, {}),
   setIntegration: (name, value) => request("POST", `/integrations/${name}`, { value }),
+  models: (provider) => request("GET", `/models?provider=${encodeURIComponent(provider)}`),
+  setModel: (provider, model) => request("PUT", "/model", { provider, model }),
   pause: (paused, reason = "operator") => request("PUT", "/pause", { paused, reason }),
   backup: () => request("POST", "/backup", {}),
   createProject: (name, domain) => request("POST", "/projects", { name, domain }),

@@ -32,13 +32,13 @@ func (a *anthropic) CompleteTools(ctx context.Context, system string, history []
 	if err != nil {
 		return Turn{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.anthropic.com/v1/messages", bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.endpoint(), bytes.NewReader(raw))
 	if err != nil {
 		return Turn{}, err
 	}
 	req.Header.Set("content-type", "application/json")
 	req.Header.Set("x-api-key", a.key)
-	req.Header.Set("anthropic-version", "2023-06-01")
+	req.Header.Set("anthropic-version", a.version())
 	res, err := a.http.Do(req)
 	if err != nil {
 		return Turn{}, err
@@ -46,7 +46,7 @@ func (a *anthropic) CompleteTools(ctx context.Context, system string, history []
 	defer res.Body.Close()
 	payload, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
 	if res.StatusCode >= 300 {
-		return Turn{}, fmt.Errorf("anthropic: %d %s", res.StatusCode, truncate(string(payload), 400))
+		return Turn{}, fmt.Errorf("%s: %d %s", a.label(), res.StatusCode, truncate(string(payload), 400))
 	}
 	var out struct {
 		Content []struct {
@@ -167,7 +167,7 @@ func (o *openai) CompleteTools(ctx context.Context, system string, history []Mes
 	defer res.Body.Close()
 	payload, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
 	if res.StatusCode >= 300 {
-		return Turn{}, fmt.Errorf("openai: %d %s", res.StatusCode, truncate(string(payload), 400))
+		return Turn{}, fmt.Errorf("%s: %d %s", o.provider, res.StatusCode, truncate(string(payload), 400))
 	}
 	var out struct {
 		Choices []struct {
@@ -187,7 +187,7 @@ func (o *openai) CompleteTools(ctx context.Context, system string, history []Mes
 		return Turn{}, err
 	}
 	if len(out.Choices) == 0 {
-		return Turn{}, fmt.Errorf("openai: empty completion")
+		return Turn{}, fmt.Errorf("%s: empty completion", o.provider)
 	}
 	turn := Turn{Text: out.Choices[0].Message.Content, Model: o.model}
 	for _, c := range out.Choices[0].Message.ToolCalls {

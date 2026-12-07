@@ -695,6 +695,24 @@ export function Settings() {
         </table>
       </div>
 
+      <h2 className="sec">Model <span className="n">writer, replies and the assistant</span></h2>
+      <div className="card pad">
+        <div className="rowline" style={{ justifyContent: "space-between", alignItems: "center" }}>
+          <div>
+            <b className="small">{S.capabilities?.llm || "No model configured"}</b>
+            <div className="tiny muted">
+              {S.capabilities?.model ? `chosen: ${S.capabilities.model_provider} · ${S.capabilities.model}` : "boot default; pick a model to pin it"}
+            </div>
+          </div>
+          <button className="btn sm" onClick={() => openModal({ type: "key", name: S.capabilities?.model_provider === "openai" ? "OPENAI_API_KEY" : "COMMANDCODE_API_KEY" })}>
+            Change model
+          </button>
+        </div>
+        <div className="hint" style={{ marginTop: ".5rem" }}>
+          Changing the model takes effect immediately for new drafts, replies and chat turns.
+        </div>
+      </div>
+
       <h2 className="sec">Mailboxes <span className="n">{S.mailboxes.length} · warmup running</span></h2>
       <div className="card">
         <table>

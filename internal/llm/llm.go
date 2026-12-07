@@ -21,6 +21,12 @@ type Client interface {
 	Name() string
 }
 
+// DefaultCommandCodeModel is used when a CommandCode key is set without an
+// explicit choice. Open models are served on every plan, while Claude ids need
+// Pro or above, so the open model is the safe default. The picker in Settings
+// lets the operator trade up when their plan allows it.
+const DefaultCommandCodeModel = "deepseek/deepseek-v4.1-flash"
+
 // New builds a client from a provider name and key. An empty key returns nil,
 // which callers treat as "use the deterministic fallback".
 func New(provider, apiKey, model, baseURL string, httpClient *http.Client) Client {
@@ -36,7 +42,7 @@ func New(provider, apiKey, model, baseURL string, httpClient *http.Client) Clien
 		if model == "" {
 			model = "claude-sonnet-4-20250514"
 		}
-		return &anthropic{key: key, model: model, http: httpClient}
+		return &anthropic{provider: "anthropic", key: key, model: model, http: httpClient}
 	case "openai":
 		if model == "" {
 			model = "gpt-4o-mini"
@@ -46,25 +52,57 @@ func New(provider, apiKey, model, baseURL string, httpClient *http.Client) Clien
 		}
 		return &openai{provider: "openai", key: key, model: model, base: strings.TrimRight(baseURL, "/"), http: httpClient}
 	case "commandcode":
+		// CommandCode exposes Anthropic-format /messages for Claude and for the
+		// open models, so Claude ids work unchanged. Its OpenAI-format lane does
+		// not serve Claude ids at all.
 		if model == "" {
-			model = "command-code"
+			model = DefaultCommandCodeModel
 		}
 		if baseURL == "" {
-			baseURL = "https://api.commandcode.ai/v1"
+			baseURL = "https://api.commandcode.ai/provider/v1"
 		}
-		return &openai{provider: "commandcode", key: key, model: model, base: strings.TrimRight(baseURL, "/"), http: httpClient}
+		return &anthropic{provider: "commandcode", key: key, model: model, base: strings.TrimRight(baseURL, "/"), http: httpClient}
 	default:
 		return nil
 	}
 }
 
 type anthropic struct {
-	key   string
-	model string
-	http  *http.Client
+	provider string
+	key      string
+	model    string
+	base     string
+	http     *http.Client
 }
 
-func (a *anthropic) Name() string { return "anthropic:" + a.model }
+func (a *anthropic) Name() string {
+	if a.provider == "" {
+		return "anthropic:" + a.model
+	}
+	return a.provider + ":" + a.model
+}
+
+// endpoint is the messages URL: the public Anthropic API by default, or the
+// provider's own base when one was supplied.
+func (a *anthropic) endpoint() string {
+	if a.base != "" {
+		return a.base + "/messages"
+	}
+	return "https://api.anthropic.com/v1/messages"
+}
+
+// label is the provider name for error messages, so a CommandCode failure does
+// not read as an Anthropic one.
+func (a *anthropic) label() string {
+	if a.provider == "" {
+		return "anthropic"
+	}
+	return a.provider
+}
+
+// version is the anthropic-version the endpoint expects. CommandCode accepts
+// the header but does not require a specific value.
+func (a *anthropic) version() string { return "2023-06-01" }
 
 func (a *anthropic) Complete(ctx context.Context, system, user string) (string, error) {
 	body := map[string]any{
@@ -77,13 +115,13 @@ func (a *anthropic) Complete(ctx context.Context, system, user string) (string, 
 	if err != nil {
 		return "", err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.anthropic.com/v1/messages", bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.endpoint(), bytes.NewReader(raw))
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("content-type", "application/json")
 	req.Header.Set("x-api-key", a.key)
-	req.Header.Set("anthropic-version", "2023-06-01")
+	req.Header.Set("anthropic-version", a.version())
 	res, err := a.http.Do(req)
 	if err != nil {
 		return "", err
@@ -91,7 +129,7 @@ func (a *anthropic) Complete(ctx context.Context, system, user string) (string, 
 	defer res.Body.Close()
 	payload, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 	if res.StatusCode >= 300 {
-		return "", fmt.Errorf("anthropic: %d %s", res.StatusCode, truncate(string(payload), 300))
+		return "", fmt.Errorf("%s: %d %s", a.label(), res.StatusCode, truncate(string(payload), 300))
 	}
 	var out struct {
 		Content []struct {
@@ -102,7 +140,7 @@ func (a *anthropic) Complete(ctx context.Context, system, user string) (string, 
 		return "", err
 	}
 	if len(out.Content) == 0 {
-		return "", errors.New("anthropic: empty completion")
+		return "", errors.New(a.label() + ": empty completion")
 	}
 	return out.Content[0].Text, nil
 }
@@ -143,7 +181,7 @@ func (o *openai) Complete(ctx context.Context, system, user string) (string, err
 	defer res.Body.Close()
 	payload, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 	if res.StatusCode >= 300 {
-		return "", fmt.Errorf("openai: %d %s", res.StatusCode, truncate(string(payload), 300))
+		return "", fmt.Errorf("%s: %d %s", o.provider, res.StatusCode, truncate(string(payload), 300))
 	}
 	var out struct {
 		Choices []struct {

@@ -37,7 +37,7 @@ type RankSearcher interface {
 type Agent struct {
 	Store   *store.Store
 	Svc     *service.Service
-	Model   llm.Client
+	Model   llm.Client // *llm.Switch in the app, so a model change applies live
 	Tools   []Tool
 	Browser browser.Renderer
 	Search  Searcher
@@ -97,7 +97,10 @@ func New(st *store.Store, svc *service.Service, model llm.Client, renderer brows
 
 // Enabled reports whether the assistant can answer at all.
 func (a *Agent) Enabled() bool {
-	return a != nil && a.Model != nil && llm.SupportsTools(a.Model)
+	if a == nil || a.Model == nil {
+		return false
+	}
+	return llm.SupportsTools(a.Model)
 }
 
 // Ask runs one user turn: it appends the message, loops through tool calls and

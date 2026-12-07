@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "./api";
 import { useApp } from "./ctx";
 
 function Shell({ title, sub, children, onClose, actions }) {
@@ -266,20 +268,83 @@ function EditReplyModal({ modal, close }) {
 function KeyModal({ modal, close }) {
   const { act, toast } = useApp();
   const [value, setValue] = useState("");
-  const submit = async () => {
+  const [provider, setProvider] = useState("");
+  const [model, setModel] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  // Providers with a model catalogue get a picker; Serper and Enrich do not.
+  const needsModel = modal.name === "ANTHROPIC_API_KEY" || modal.name === "OPENAI_API_KEY" || modal.name === "COMMANDCODE_API_KEY";
+  const inferredProvider = { ANTHROPIC_API_KEY: "anthropic", OPENAI_API_KEY: "openai", COMMANDCODE_API_KEY: "commandcode" }[modal.name] || "";
+
+  // Save the key first, then read the catalogue it unlocks. The provider comes
+  // from the secret name, because the API stores keys by secret.
+  const submitKey = async () => {
     if (!value.trim()) return;
+    setSaving(true);
     const saved = await act({ path: `/integrations/${modal.name}`, body: { value } });
-    if (!saved) return;
+    if (!saved) { setSaving(false); return; }
+    // Always prove the key with a real call. The models catalogue is public on
+    // some providers, so it cannot stand in for validation.
     const test = await act({ path: `/integrations/${modal.name}/test` });
-    if (test) {
+    setSaving(false);
+    if (!test) return;
+    if (inferredProvider) {
+      toast(`${modal.name}: ${test.test}`);
+      setProvider(inferredProvider);
+    } else {
       close();
       toast(`${modal.name}: ${test.test}`);
     }
   };
+
+  const catalogue = useQuery({
+    queryKey: ["models", provider],
+    queryFn: () => api.models(provider),
+    enabled: Boolean(provider)
+  });
+
+  useEffect(() => {
+    if (!catalogue.data) return;
+    if (!model) setModel(catalogue.data.selected || catalogue.data.default || "");
+  }, [catalogue.data]);
+
+  const chooseModel = async () => {
+    if (!model) return;
+    setSaving(true);
+    const saved = await act({ method: "PUT", path: "/model", body: { provider, model }, message: `Model set to ${model}` });
+    setSaving(false);
+    if (saved) close();
+  };
+
+  if (needsModel && provider) {
+    return (
+      <Shell title={`Choose a model`} sub={`${provider} answered. Pick the model the writer, replies and assistant will use.`}
+        onClose={close}
+        actions={<button className="btn primary" onClick={chooseModel} disabled={saving || !model}>Use this model</button>}>
+        {catalogue.isLoading ? <div className="hint">Loading the catalogue…</div> : null}
+        {catalogue.error ? <div className="banner bad small">{catalogue.error.message}</div> : null}
+        {catalogue.data ? (
+          <>
+            <div className="field">
+              <label>Model</label>
+              <select value={model} onChange={(e) => setModel(e.target.value)}>
+                {(catalogue.data.models || []).map((m) => (
+                  <option key={m.id} value={m.id}>{m.name} · {m.id}</option>
+                ))}
+              </select>
+              <span className="hint">Only models this key can call are listed. Switching applies immediately, no restart.</span>
+            </div>
+          </>
+        ) : null}
+      </Shell>
+    );
+  }
+
   return (
-    <Shell title={`Add ${modal.name}`} sub="Stored AES-GCM encrypted on this machine. Keys are read when the binary starts." onClose={close}
-      actions={<button className="btn primary" onClick={submit}>Save and test</button>}>
-      <Field label="API key" type="password" value={value} onChange={(e) => setValue(e.target.value)} />
+    <Shell title={`Add ${modal.name}`} sub="Stored AES-GCM encrypted on this machine." onClose={close}
+      actions={<button className="btn primary" onClick={submitKey} disabled={saving}>{needsModel ? "Save key" : "Save and test"}</button>}>
+      <Field label="API key" type="password" value={value} onChange={(e) => setValue(e.target.value)} hint={needsModel ? "The key is tested, then you choose a model." : undefined} />
+      {needsModel ? <div className="hint">Using {inferredProvider || "this provider"}; models load after the key is saved.</div> : null}
     </Shell>
   );
 }
