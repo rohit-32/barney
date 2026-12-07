@@ -201,3 +201,29 @@ func TestSystemPromptPinsTheActiveProject(t *testing.T) {
 		t.Fatal("prompt must forbid talking about other projects")
 	}
 }
+
+// An empty switch must not advertise chat: the switch always implements the
+// tool interface, so a naive SupportsTools check says yes with no model.
+func TestEnabledFollowsSwitchContents(t *testing.T) {
+	ctx := context.Background()
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 5)
+	}
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "chat.db"), key, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	svc := service.New(st, nil, log)
+	sw := llm.NewSwitch(nil)
+	a := New(st, svc, sw, nil, nil, nil, log)
+	if a.Enabled() {
+		t.Fatal("empty switch must report chat disabled")
+	}
+	sw.Set(&llm.Mock{})
+	if !a.Enabled() {
+		t.Fatal("a tool-capable model must enable chat without a restart")
+	}
+}

@@ -100,6 +100,12 @@ func (a *Agent) Enabled() bool {
 	if a == nil || a.Model == nil {
 		return false
 	}
+	// A hot-swappable holder answers for the client inside it: the switch always
+	// implements the tool interface, so asking it directly would claim chat works
+	// with no model configured.
+	if e, ok := a.Model.(interface{ Enabled() bool }); ok {
+		return e.Enabled()
+	}
 	return llm.SupportsTools(a.Model)
 }
 
