@@ -70,3 +70,9 @@ the tool loop without a provider.
 
 v1. Build the UI with `make ui` (or `make build`), then open
 `http://127.0.0.1:8181`. The engine phases live in `PROMPT.md`.
+
+## License
+
+Barney 2 is licensed under the **GNU Affero General Public License v3.0**.
+See [LICENSE](LICENSE). If the AGPL does not fit your organization, a
+commercial license is available — see [COMMERCIAL.md](COMMERCIAL.md).
