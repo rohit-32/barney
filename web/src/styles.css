@@ -287,3 +287,15 @@
 .login-card h1 { margin: 0 0 .2rem; font-size: 1.2rem; }
 .login-card p { margin: 0 0 1rem; }
 .login-card .btn { width: 100%; margin-top: .2rem; }
+
+/* Password reveal: the button sits inside the input's border box. */
+.login-card .pw { position: relative; }
+.login-card .pw input { padding-right: 2.4rem; }
+.login-card .pw-eye {
+  position: absolute; top: 50%; right: .35rem; transform: translateY(-50%);
+  display: grid; place-items: center; width: 1.9rem; height: 1.9rem;
+  padding: 0; border: 0; border-radius: 6px; background: transparent;
+  color: var(--muted); cursor: pointer;
+}
+.login-card .pw-eye:hover { color: var(--text); background: var(--accent-soft); }
+.login-card .pw-eye:focus-visible { outline: 2px solid var(--accent); }
