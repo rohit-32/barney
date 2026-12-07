@@ -28,7 +28,8 @@ export default function Chat() {
   const thread = useQuery({
     queryKey: ["chat", activeID],
     queryFn: api.chatThread,
-    enabled: !!S.capabilities?.chat
+    enabled: !!S.capabilities?.chat,
+    refetchOnWindowFocus: true
   });
 
   const send = useMutation({

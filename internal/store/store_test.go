@@ -426,3 +426,34 @@ func TestActiveProjectKeepsSharedWorkspace(t *testing.T) {
 		}
 	}
 }
+
+// InsertTemplate creates the campaign row immediately, but a sequence with no
+// drafts must not read as running: the dashboard would claim work that does not
+// exist. Enrollment is what flips it on.
+func TestTemplateRunsOnlyWithDrafts(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	id, err := st.InsertTemplate(ctx, "Cold opener", "of1", []TemplateStep{{Subject: "hi", Body: "body", DelayHours: 0}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpls, err := st.ListTemplates(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tpl := range tpls {
+		if tpl.ID == id && tpl.On {
+			t.Fatal("a sequence with no drafts must not be running")
+		}
+	}
+
+	if err := st.SetCampaignStatus(ctx, id, "active"); err != nil {
+		t.Fatal(err)
+	}
+	tpls, _ = st.ListTemplates(ctx)
+	for _, tpl := range tpls {
+		if tpl.ID == id && tpl.On {
+			t.Fatal("no drafts yet, so it still must not be running")
+		}
+	}
+}

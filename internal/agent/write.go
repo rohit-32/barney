@@ -61,6 +61,10 @@ func (a *Agent) write(ctx context.Context, s *State) (*State, error) {
 		if err != nil {
 			continue
 		}
+		// Drafts exist for this campaign now, so the sequence is genuinely running.
+		if err := a.Store.SetCampaignStatus(ctx, campaignID, "active"); err != nil {
+			continue
+		}
 		hook := signal.Code
 		if signal.Value != "" {
 			hook += " — " + signal.Value

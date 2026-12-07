@@ -29,8 +29,13 @@ func (s *Store) InsertTemplate(ctx context.Context, name, offer string, steps []
 
 // ListTemplates returns sequences with their run state.
 func (s *Store) ListTemplates(ctx context.Context) ([]Template, error) {
+	// A template is "running" only when it has an enabled campaign that actually
+	// holds drafts. InsertTemplate creates the campaign row up front, so row
+	// presence alone would label an untouched sequence as running.
 	rows, err := s.DB.QueryContext(ctx, `SELECT t.id, t.name, t.offer, t.steps, t.created_at,
-		COALESCE((SELECT COUNT(*) FROM campaigns c WHERE c.template_id = t.id AND c.status = 'active'),0)
+		COALESCE((SELECT COUNT(*) FROM campaigns c
+			WHERE c.template_id = t.id AND c.status = 'active'
+			AND EXISTS (SELECT 1 FROM outbox o WHERE o.campaign_id = c.id)),0)
 		FROM templates t ORDER BY t.created_at, t.name`)
 	if err != nil {
 		return nil, err
@@ -89,7 +94,9 @@ func (s *Store) EnsureCampaign(ctx context.Context, templateID string) (string, 
 		return "", err
 	}
 	id = domain.NewID("ca")
-	_, err = s.DB.ExecContext(ctx, `INSERT INTO campaigns(id, template_id, status, sequence, created_at) VALUES(?,?, 'active', '[]', ?)`,
+	// A fresh sequence is paused: it holds nobody, so calling it running is a lie
+	// and the operator never asked for it to start.
+	_, err = s.DB.ExecContext(ctx, `INSERT INTO campaigns(id, template_id, status, sequence, created_at) VALUES(?,?, 'paused', '[]', ?)`,
 		id, templateID, stamp(s.now()))
 	return id, err
 }

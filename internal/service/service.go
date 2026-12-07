@@ -408,6 +408,11 @@ func (s *Service) Enroll(ctx context.Context, templateID string, companyIDs []st
 	if err != nil {
 		return EnrollResult{}, err
 	}
+	// Enrollment is the act that starts a sequence; a template with no drafts
+	// stays paused so the dashboard never claims work that does not exist.
+	if err := s.Store.SetCampaignStatus(ctx, campaignID, "active"); err != nil {
+		return EnrollResult{}, err
+	}
 	now := s.now()
 	created := 0
 	companyCache := map[string]store.Company{}

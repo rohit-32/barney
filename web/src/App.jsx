@@ -69,7 +69,17 @@ export default function App() {
     setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), 3000);
   };
 
-  const stateQuery = useQuery({ queryKey: ["state"], queryFn: api.getState, enabled: auth === "in" });
+  // The agent runs on a heartbeat and writes in the background, so the view must
+  // refresh on its own: poll while the tab is visible and refetch on focus.
+  const stateQuery = useQuery({
+    queryKey: ["state"],
+    queryFn: api.getState,
+    enabled: auth === "in",
+    refetchInterval: 15000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    staleTime: 5000
+  });
   const S = stateQuery.data;
   const initialised = useRef(false);
 
