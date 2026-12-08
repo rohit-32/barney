@@ -106,8 +106,11 @@ func (a *anthropic) version() string { return "2023-06-01" }
 
 func (a *anthropic) Complete(ctx context.Context, system, user string) (string, error) {
 	body := map[string]any{
-		"model":      a.model,
-		"max_tokens": 1500,
+		"model": a.model,
+		// 1500 truncated long structured answers (an ICP draft ran past it and
+		// arrived as invalid JSON), and reasoning models spend part of the budget
+		// before the first text token.
+		"max_tokens": 4000,
 		"system":     system,
 		"messages":   []map[string]string{{"role": "user", "content": user}},
 	}
@@ -133,16 +136,26 @@ func (a *anthropic) Complete(ctx context.Context, system, user string) (string, 
 	}
 	var out struct {
 		Content []struct {
-			Text string `json:"text"`
+			Type     string `json:"type"`
+			Text     string `json:"text"`
+			Thinking string `json:"thinking"`
 		} `json:"content"`
 	}
 	if err := json.Unmarshal(payload, &out); err != nil {
 		return "", err
 	}
-	if len(out.Content) == 0 {
-		return "", errors.New(a.label() + ": empty completion")
+	// Reasoning models lead with a "thinking" block that carries no text, so
+	// reading content[0] returns "" and the caller sees an empty completion.
+	var text strings.Builder
+	for _, block := range out.Content {
+		if block.Type == "text" && block.Text != "" {
+			text.WriteString(block.Text)
+		}
 	}
-	return out.Content[0].Text, nil
+	if text.Len() == 0 {
+		return "", errors.New(a.label() + ": completion had no text block")
+	}
+	return text.String(), nil
 }
 
 type openai struct {

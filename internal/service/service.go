@@ -174,13 +174,18 @@ func (s *Service) modelDraft(ctx context.Context, base DraftSite, facts agent.Si
 Detected tech: %s
 Description: %s
 
-Draft the ICP and three offers for cold outreach. Return JSON only:
+Draft the ICP and three offers for cold outreach. Return JSON only, no prose:
 {"icp":{"industries":[],"size":"","titles":[],"geo":[],"triggers":[],"exclude":[]},
  "offers":[{"name":"","angle":"","signal":"","proof":"","cta":""}],
- "product_text":""}`,
+ "product_text":""}
+
+Hard limits: at most 3 industries, 2-4 titles, 3 geo, 4 triggers, 4 exclude.
+Exactly 3 offers, each name under 6 words and each angle one sentence.
+Set product_text to one short line describing what this company sells.`,
 		base.Domain, strings.Join(facts.Tech, ", "), facts.Description)
 	raw, err := s.LLM.Complete(ctx, "You are a B2B outbound strategist. Be concrete, never invent proof.", prompt)
 	if err != nil {
+		s.Log.Warn("draft: model call failed, using the generic fallback", "error", err)
 		return base, false
 	}
 	var parsed struct {
@@ -188,15 +193,20 @@ Draft the ICP and three offers for cold outreach. Return JSON only:
 		Offers  []store.Offer `json:"offers"`
 		Product string        `json:"product_text"`
 	}
-	if err := json.Unmarshal([]byte(llm.JSON(raw)), &parsed); err != nil {
+	body := llm.JSON(raw)
+	if err := json.Unmarshal([]byte(body), &parsed); err != nil {
+		s.Log.Warn("draft: model reply is not the requested JSON, using the generic fallback", "error", err, "reply", truncateForLog(raw))
 		return base, false
 	}
 	icp := parsed.ICP
 	if len(icp.Industries) == 0 || len(icp.Titles) == 0 || len(icp.Exclude) == 0 {
+		s.Log.Warn("draft: model ICP is incomplete, using the generic fallback",
+			"industries", len(icp.Industries), "titles", len(icp.Titles), "exclude", len(icp.Exclude), "reply", truncateForLog(body))
 		return base, false
 	}
 	offers := parsed.Offers
 	if len(offers) == 0 {
+		s.Log.Warn("draft: model returned no offers, using the generic fallback", "reply", truncateForLog(body))
 		return base, false
 	}
 	for i := range offers {
@@ -210,6 +220,15 @@ Draft the ICP and three offers for cold outreach. Return JSON only:
 		product = base.Product
 	}
 	return DraftSite{Domain: base.Domain, Name: base.Name, ICP: icp, Offers: offers, Product: product}, true
+}
+
+// truncateForLog keeps diagnostics readable without dumping a whole reply.
+func truncateForLog(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) > 600 {
+		return s[:600] + "…"
+	}
+	return s
 }
 
 // ApplyInput is the wizard's review screen.
