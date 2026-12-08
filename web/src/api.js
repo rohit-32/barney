@@ -92,6 +92,7 @@ export const api = {
     request("POST", "/suppressions", { value, kind, reason, conversation_id: conversationID }),
   signal: (code, status) => request("PATCH", `/signals/${code}`, { status }),
   testIntegration: (name) => request("POST", `/integrations/${name}/test`, {}),
+  deleteIntegration: (name) => request("DELETE", `/integrations/${name}`),
   setIntegration: (name, value) => request("POST", `/integrations/${name}`, { value }),
   models: (provider) => request("GET", `/models?provider=${encodeURIComponent(provider)}`),
   setModel: (provider, model) => request("PUT", "/model", { provider, model }),

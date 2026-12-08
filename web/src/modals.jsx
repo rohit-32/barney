@@ -146,9 +146,15 @@ function ImportModal({ close }) {
 function ProjectModal({ close }) {
   const { act, toast } = useApp();
   const [form, setForm] = useState({ name: "", domain: "" });
+  // Analysis takes seconds; without this guard every extra click created another
+  // project with the same domain.
+  const [busy, setBusy] = useState(false);
   const submit = async () => {
+    if (busy) return;
     if (!form.domain.trim()) { toast("A site is required"); return; }
+    setBusy(true);
     const result = await act({ path: "/projects", body: { name: form.name.trim(), domain: form.domain.trim() } });
+    setBusy(false);
     if (result) {
       close();
       toast("Project created — ICP and offers drafted");
@@ -156,7 +162,7 @@ function ProjectModal({ close }) {
   };
   return (
     <Shell title="Add a project" sub="A project is one site you sell. Its ICP, offers, sequences and mailboxes stay separate." onClose={close}
-      actions={<button className="btn primary" onClick={submit}>Create and analyse</button>}>
+      actions={<button className="btn primary" onClick={submit} disabled={busy}>{busy ? "Analysing…" : "Create and analyse"}</button>}>
       <Field label="Project name" placeholder="Outworld Concepts" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
       <Field label="Site" placeholder="https://example.com" value={form.domain} onChange={(e) => setForm({ ...form, domain: e.target.value })} />
     </Shell>
@@ -268,6 +274,7 @@ function EditReplyModal({ modal, close }) {
 function KeyModal({ modal, close }) {
   const { act, toast } = useApp();
   const [value, setValue] = useState("");
+  const [pair, setPair] = useState("");
   const [provider, setProvider] = useState("");
   const [model, setModel] = useState("");
   const [saving, setSaving] = useState(false);
@@ -281,7 +288,8 @@ function KeyModal({ modal, close }) {
   const submitKey = async () => {
     if (!value.trim()) return;
     setSaving(true);
-    const saved = await act({ path: `/integrations/${modal.name}`, body: { value } });
+    if (modal.pairField && !pair.trim()) { toast(`${modal.pairField} is required`); return; }
+    const saved = await act({ path: `/integrations/${modal.name}`, body: { value, pair } });
     if (!saved) { setSaving(false); return; }
     // Always prove the key with a real call. The models catalogue is public on
     // some providers, so it cannot stand in for validation.
@@ -343,8 +351,42 @@ function KeyModal({ modal, close }) {
   return (
     <Shell title={`Add ${modal.name}`} sub="Stored AES-GCM encrypted on this machine." onClose={close}
       actions={<button className="btn primary" onClick={submitKey} disabled={saving}>{needsModel ? "Save key" : "Save and test"}</button>}>
-      <Field label="API key" type="password" value={value} onChange={(e) => setValue(e.target.value)} hint={needsModel ? "The key is tested, then you choose a model." : undefined} />
+      <Field label={modal.pairField ? "Login" : "API key"} type="text" value={value} onChange={(e) => setValue(e.target.value)} hint={needsModel ? "The key is tested, then you choose a model." : undefined} />
+      {modal.pairField ? (
+        <Field label="Password" type="password" value={pair} onChange={(e) => setPair(e.target.value)} hint="Stored encrypted with the login." />
+      ) : null}
       {needsModel ? <div className="hint">Using {inferredProvider || "this provider"}; models load after the key is saved.</div> : null}
+    </Shell>
+  );
+}
+
+function DeleteKeyModal({ modal, close }) {
+  const { act, toast } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const remove = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await act({ method: "DELETE", path: `/integrations/${modal.name}`, message: "Key deleted" });
+      if (!result) { setError("Could not delete the key"); return; }
+      close();
+      if (result.env) toast("Removed from the store, but it is still set in the environment");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Shell title={`Delete ${modal.name}?`}
+      sub="The stored key is erased and every provider call that needs it stops until you add a new one. This cannot be undone."
+      onClose={close}
+      actions={<button className="btn danger" onClick={remove} disabled={busy}>{busy ? "Deleting…" : "Delete key"}</button>}>
+      <div className="banner warn small">Runs that need this provider will be skipped, not failed silently.</div>
+      {error ? <div className="banner bad small" style={{ marginTop: ".5rem" }}>{error}</div> : null}
     </Shell>
   );
 }
@@ -360,6 +402,7 @@ export function ModalRoot({ modal, close }) {
     case "editDraft": return <EditDraftModal modal={modal} close={close} />;
     case "editReply": return <EditReplyModal modal={modal} close={close} />;
     case "key": return <KeyModal modal={modal} close={close} />;
+    case "delete-key": return <DeleteKeyModal modal={modal} close={close} />;
     default: return null;
   }
 }

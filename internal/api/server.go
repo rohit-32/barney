@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -126,6 +127,7 @@ func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agen
 	g.POST("/setup/analyse", s.handleAnalyse)
 	g.POST("/setup/apply", s.handleApply)
 	g.POST("/setup/complete", s.handleComplete)
+	g.PUT("/product", s.handleProduct)
 	g.POST("/discover", s.handleDiscover)
 	g.POST("/companies/import", s.handleImport)
 	g.GET("/projects", s.handleListProjects)
@@ -150,6 +152,7 @@ func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agen
 	g.PATCH("/signals/:code", s.handleSignal)
 	g.POST("/integrations/:name/test", s.handleTestIntegration)
 	g.POST("/integrations/:name", s.handleSetIntegration)
+	g.DELETE("/integrations/:name", s.handleDeleteIntegration)
 	g.GET("/models", s.handleModels)
 	g.PUT("/model", s.handleSetModel)
 	g.PUT("/pause", s.handlePause)
@@ -233,6 +236,19 @@ func (s *Server) handleApply(c *echo.Context) error {
 	})
 	if err != nil {
 		return bad(c, http.StatusBadRequest, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleProduct(c *echo.Context) error {
+	var req struct {
+		Text string `json:"text"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return bad(c, http.StatusBadRequest, "invalid json")
+	}
+	if err := s.Svc.SetProduct(c.Request().Context(), req.Text); err != nil {
+		return bad(c, http.StatusInternalServerError, err.Error())
 	}
 	return c.JSON(http.StatusOK, map[string]any{"ok": true})
 }
@@ -635,6 +651,9 @@ func (s *Server) handleSignal(c *echo.Context) error {
 
 type integrationRequest struct {
 	Value string `json:"value"`
+	// Pair carries the second half of a two-part credential, e.g. DataForSEO's
+	// password next to its login.
+	Pair string `json:"pair"`
 }
 
 func (s *Server) handleSetIntegration(c *echo.Context) error {
@@ -647,11 +666,53 @@ func (s *Server) handleSetIntegration(c *echo.Context) error {
 	}
 	ctx := c.Request().Context()
 	name := strings.ToUpper(c.Param("name"))
+	if pair := TwoFieldSecrets[name]; pair != "" {
+		if strings.TrimSpace(req.Pair) == "" {
+			return bad(c, http.StatusBadRequest, pair+" is required with "+name)
+		}
+		if err := s.Store.PutSecret(ctx, pair, req.Pair); err != nil {
+			return bad(c, http.StatusInternalServerError, err.Error())
+		}
+	}
 	if err := s.Store.PutSecret(ctx, name, req.Value); err != nil {
 		return bad(c, http.StatusInternalServerError, err.Error())
 	}
 	s.Store.AddEvent(ctx, "integration", name+" stored encrypted", false)
 	return c.JSON(http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleDeleteIntegration removes a stored key. An environment value cannot be
+// deleted from the UI, so the response says whether the key is still live.
+func (s *Server) handleDeleteIntegration(c *echo.Context) error {
+	ctx := c.Request().Context()
+	name := strings.ToUpper(c.Param("name"))
+	known := false
+	for _, i := range integrationCatalog {
+		if i.Name == name {
+			known = true
+			break
+		}
+	}
+	if !known {
+		return bad(c, http.StatusNotFound, "unknown integration "+name)
+	}
+	if err := s.Store.DeleteSecret(ctx, name); err != nil {
+		return bad(c, http.StatusInternalServerError, err.Error())
+	}
+	if pair := TwoFieldSecrets[name]; pair != "" {
+		_ = s.Store.DeleteSecret(ctx, pair)
+	}
+	tests := map[string]string{}
+	_ = s.Store.GetSetting(ctx, "integration_tests", &tests)
+	delete(tests, name)
+	_ = s.Store.SetSetting(ctx, "integration_tests", tests)
+	s.Store.AddEvent(ctx, "integration", name+" removed", false)
+	fromEnv := s.env(name) != ""
+	msg := "removed"
+	if fromEnv {
+		msg = "removed from the store; still set in the environment"
+	}
+	return c.JSON(http.StatusOK, map[string]any{"ok": true, "env": fromEnv, "message": msg})
 }
 
 func (s *Server) handleTestIntegration(c *echo.Context) error {
@@ -694,6 +755,28 @@ func (s *Server) testIntegration(ctx context.Context, name, key string) (string,
 		}
 		s.Store.RecordBalance(ctx, balance)
 		return fmt.Sprintf("ok, %.0f credits", balance), nil
+	case "DATAFORSEO_LOGIN":
+		password := s.Store.EnvOrSecret(ctx, "DATAFORSEO_PASSWORD")
+		if password == "" {
+			return "", fmt.Errorf("DATAFORSEO_PASSWORD is not set")
+		}
+		// user_data is free and only needs working credentials.
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.dataforseo.com/v3/appendix/user_data", nil)
+		req.SetBasicAuth(key, password)
+		res, err := s.HTTP.Do(req)
+		if err != nil {
+			return "", err
+		}
+		defer res.Body.Close()
+		payload, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+		if res.StatusCode >= 300 {
+			detail := strings.TrimSpace(string(payload))
+			if len(detail) > 140 {
+				detail = detail[:140]
+			}
+			return "", fmt.Errorf("dataforseo: %d %s", res.StatusCode, detail)
+		}
+		return "ok", nil
 	case "ANTHROPIC_API_KEY":
 		body, _ := json.Marshal(map[string]any{
 			"model": "claude-3-5-haiku-latest", "max_tokens": 1,

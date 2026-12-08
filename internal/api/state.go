@@ -18,13 +18,16 @@ type uiState struct {
 	Onboarded bool   `json:"onboarded"`
 	// SiteSet and ICPSet let the checklist report progress before the wizard is
 	// marked complete; Onboarded alone would show 0 of 4 with a site and ICP saved.
-	SiteSet      bool            `json:"siteSet"`
-	ICPSet       bool            `json:"icpSet"`
-	SetupStep    int             `json:"setupStep"`
-	Paused       bool            `json:"paused"`
-	Project      uiProject       `json:"project"`
-	Mailboxes    []uiMailbox     `json:"mailboxes"`
-	ICP          store.ICP       `json:"icp"`
+	SiteSet   bool        `json:"siteSet"`
+	ICPSet    bool        `json:"icpSet"`
+	SetupStep int         `json:"setupStep"`
+	Paused    bool        `json:"paused"`
+	Project   uiProject   `json:"project"`
+	Mailboxes []uiMailbox `json:"mailboxes"`
+	ICP       store.ICP   `json:"icp"`
+	// Product is the one-line "what we sell" brief the writer uses. Empty means
+	// every template repeats the signal instead of describing the work.
+	Product      string          `json:"product"`
 	Offers       []store.Offer   `json:"offers"`
 	Companies    []uiCompany     `json:"companies"`
 	Excluded     []uiExcluded    `json:"excluded"`
@@ -172,12 +175,21 @@ type uiSignal struct {
 	Hits   int    `json:"hits"`
 }
 
+// TwoFieldSecrets need a companion value typed alongside the key.
+var TwoFieldSecrets = map[string]string{"DATAFORSEO_LOGIN": "DATAFORSEO_PASSWORD"}
+
 type uiIntegration struct {
 	Name  string `json:"name"`
 	Label string `json:"label"`
 	Set   bool   `json:"set"`
 	Test  string `json:"test"`
 	Used  string `json:"used"`
+	// Deletable is true only when the key lives in the encrypted store. A key
+	// that comes from the environment cannot be removed from the dashboard.
+	Deletable bool `json:"deletable"`
+	// PairField names a second secret the provider also needs, so the form can
+	// ask for both (DataForSEO login + password).
+	PairField string `json:"pair_field,omitempty"`
 }
 
 func (s *Server) buildState(ctx context.Context) (uiState, error) {
@@ -186,7 +198,7 @@ func (s *Server) buildState(ctx context.Context) (uiState, error) {
 	if err != nil {
 		return uiState{}, err
 	}
-	icp, offers, setup, sending, _, _ := s.Store.Settings(ctx)
+	icp, offers, setup, sending, product, _ := s.Store.Settings(ctx)
 	if icp.Industries == nil {
 		icp.Industries = []string{}
 	}
@@ -217,6 +229,7 @@ func (s *Server) buildState(ctx context.Context) (uiState, error) {
 		Paused:  sending.Paused,
 		Project: uiProject{Name: project.Name, Domain: project.Domain, Description: project.Description},
 		ICP:     icp,
+		Product: product,
 		Offers:  offers,
 		Sending: sending,
 	}
@@ -432,6 +445,9 @@ var integrationCatalog = []struct {
 	{"ANTHROPIC_API_KEY", "Anthropic — writer + replies + assistant", "write, replies, chat", "ANTHROPIC_API_KEY"},
 	{"OPENAI_API_KEY", "OpenAI — writer + replies + assistant", "write, replies, chat", "OPENAI_API_KEY"},
 	{"COMMANDCODE_API_KEY", "CommandCode — writer + replies + assistant", "write, replies, chat", "COMMANDCODE_API_KEY"},
+	// DataForSEO authenticates with a login and password pair; the login is the
+	// stored secret and the password is entered with it.
+	{"DATAFORSEO_LOGIN", "DataForSEO — SERP and keyword ranks", "signals, ranks", "DATAFORSEO_LOGIN"},
 }
 
 func (s *Server) integrations(ctx context.Context) []uiIntegration {
@@ -449,7 +465,16 @@ func (s *Server) integrations(ctx context.Context) []uiIntegration {
 				test = "not set"
 			}
 		}
-		out = append(out, uiIntegration{Name: i.Name, Label: i.Label, Set: set, Test: test, Used: i.Used})
+		// A paired secret is only "set" when both halves exist.
+		paired := TwoFieldSecrets[i.Name]
+		if paired != "" {
+			set = set && (secrets[paired] || s.env(paired) != "")
+		}
+		out = append(out, uiIntegration{
+			Name: i.Name, Label: i.Label, Set: set, Test: test, Used: i.Used,
+			Deletable: secrets[i.Name],
+			PairField: paired,
+		})
 	}
 	return out
 }

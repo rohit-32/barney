@@ -248,3 +248,50 @@ func TestStateReportsSiteAndICPBeforeCompletion(t *testing.T) {
 		t.Fatalf("checklist facts missing: site=%v icp=%v", state.SiteSet, state.ICPSet)
 	}
 }
+
+// Deleting a key from the dashboard must remove it from the store and clear its
+// recorded test result; an environment value cannot be removed and must say so.
+func TestDeleteIntegrationKey(t *testing.T) {
+	srv, h, token := testServer(t)
+	ctx := context.Background()
+	if err := srv.Store.PutSecret(ctx, "SERPER_API_KEY", "sk-test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Store.SetSetting(ctx, "integration_tests", map[string]string{"SERPER_API_KEY": "ok"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if rec := doRequest(h, token, http.MethodDelete, "/api/v1/integrations/nope", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown integration must be 404, got %d", rec.Code)
+	}
+
+	rec := doRequest(h, token, http.MethodDelete, "/api/v1/integrations/serper_api_key", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := srv.Store.GetSecret(ctx, "SERPER_API_KEY"); got != "" {
+		t.Fatalf("secret survived delete: %q", got)
+	}
+	tests := map[string]string{}
+	_ = srv.Store.GetSetting(ctx, "integration_tests", &tests)
+	if _, ok := tests["SERPER_API_KEY"]; ok {
+		t.Fatal("stale test result survived delete")
+	}
+
+	// An env-provided key stays live, and the response says so.
+	t.Setenv("SERPER_API_KEY", "from-env")
+	rec = doRequest(h, token, http.MethodDelete, "/api/v1/integrations/SERPER_API_KEY", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete env key: %d", rec.Code)
+	}
+	var out struct {
+		Env     bool   `json:"env"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.Env || !strings.Contains(out.Message, "environment") {
+		t.Fatalf("env key must be reported as still set: %+v", out)
+	}
+}

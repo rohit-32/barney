@@ -140,6 +140,17 @@ func (s *Store) projectByID(ctx context.Context, id string) (Project, error) {
 // NewProject creates a workspace database, activates it and returns the row.
 // The new project starts empty; callers then run setup against it.
 func (s *Store) NewProject(ctx context.Context, name, dom string) (Project, error) {
+	// One project per site: a second attempt for the same domain is almost always
+	// a double submit, and duplicates split the workspace in two.
+	var existing string
+	err := s.Registry.QueryRowContext(ctx,
+		`SELECT name FROM projects WHERE LOWER(domain) = LOWER(?) LIMIT 1`, strings.TrimSpace(dom)).Scan(&existing)
+	if err == nil {
+		return Project{}, fmt.Errorf("a project for %s already exists", dom)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return Project{}, err
+	}
 	id := domain.NewID("p")
 	dbPath := filepath.Join(filepath.Dir(s.registryPath), "projects", id+".db")
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {

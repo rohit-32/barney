@@ -672,8 +672,14 @@ export function Signals() {
 
 export function Settings() {
   const { S, act, openModal, toast } = useApp();
+  const [product, setProduct] = useState(S.product || "");
+  const saveProduct = () => {
+    if (product.trim() === (S.product || "").trim()) return;
+    act({ method: "PUT", path: "/product", body: { text: product }, message: "Product line saved" });
+  };
+
   const testIntegration = (i) => {
-    if (!i.set) { openModal({ type: "key", name: i.name }); return; }
+    if (!i.set) { openModal({ type: "key", name: i.name, pairField: i.pair_field }); return; }
     act({ path: `/integrations/${i.name}/test`, onSuccess: (data) => toast(`${i.name}: ${data.test}`) });
   };
   return (
@@ -688,11 +694,33 @@ export function Settings() {
                 <td><b className="small">{i.label}</b><div className="mono tiny muted">{i.name}</div></td>
                 <td className="small muted">{i.used}</td>
                 <td>{i.set ? <span className="tag ok">{i.test}</span> : <span className="tag warn">not set</span>}</td>
-                <td style={{ textAlign: "right" }}><button className="btn sm" onClick={() => testIntegration(i)}>{i.set ? "Re-test" : "Add key"}</button></td>
+                <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                  {i.set && i.deletable ? (
+                    <button className="btn sm danger" style={{ marginRight: ".35rem" }}
+                      onClick={() => openModal({ type: "delete-key", name: i.name })}>
+                      Delete
+                    </button>
+                  ) : null}
+                  <button className="btn sm" onClick={() => i.set ? testIntegration(i) : openModal({ type: "key", name: i.name, pairField: i.pair_field })}>{i.set ? "Re-test" : "Add key"}</button>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
+      </div>
+
+      <h2 className="sec">What you sell <span className="n">the brief the writer works from</span></h2>
+      <div className="card pad">
+        <div className="field">
+          <label>Product line</label>
+          <input value={product} placeholder="e.g. senior engineering capacity, fixed scope"
+            onChange={(e) => setProduct(e.target.value)} onBlur={saveProduct} />
+          <span className="hint">
+            One line. Analysis fills this in from your site; edit it if it missed the point.
+            Empty means drafts repeat the signal instead of describing your work.
+          </span>
+        </div>
+        {!S.product ? <div className="banner warn small" style={{ marginTop: ".5rem" }}>Empty — re-run site analysis or type it here.</div> : null}
       </div>
 
       <h2 className="sec">Model <span className="n">writer, replies and the assistant</span></h2>

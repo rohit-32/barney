@@ -457,3 +457,20 @@ func TestTemplateRunsOnlyWithDrafts(t *testing.T) {
 		}
 	}
 }
+
+// Ten clicks on "Create" must not mint ten projects for one site.
+func TestDuplicateProjectDomainRejected(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	if _, err := st.NewProject(ctx, "First", "dup.com"); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := st.ListProjects(ctx)
+	if _, err := st.NewProject(ctx, "Second", "DUP.com"); err == nil {
+		t.Fatal("a duplicate domain must be rejected")
+	}
+	after, _ := st.ListProjects(ctx)
+	if len(after) != len(before) {
+		t.Fatalf("duplicate created a project: %d -> %d", len(before), len(after))
+	}
+}

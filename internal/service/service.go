@@ -263,6 +263,12 @@ func (s *Service) SetICP(ctx context.Context, icp store.ICP) error {
 	return s.Store.SetSetting(ctx, "icp", icp)
 }
 
+// SetProduct saves the one-line "what we sell" brief. It is what makes the
+// writer describe the work instead of echoing the signal back.
+func (s *Service) SetProduct(ctx context.Context, text string) error {
+	return s.Store.SetSetting(ctx, "product", strings.TrimSpace(text))
+}
+
 // SetOffers replaces the offer list.
 func (s *Service) SetOffers(ctx context.Context, offers []store.Offer) error {
 	if len(offers) == 0 {
