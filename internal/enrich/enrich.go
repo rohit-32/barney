@@ -58,9 +58,14 @@ type Client struct {
 }
 
 // New builds a client with sane defaults.
+// DefaultBaseURL is the host the documented /api/v3 surface answers on.
+// api.enrich.so serves a different, JWT-only API (its own /v1/api/*), so the
+// same key 404s there.
+const DefaultBaseURL = "https://dev.enrich.so"
+
 func New(baseURL, apiKey string, maxCredits int) *Client {
 	if baseURL == "" {
-		baseURL = "https://api.enrich.so"
+		baseURL = DefaultBaseURL
 	}
 	return &Client{
 		BaseURL:      strings.TrimRight(baseURL, "/"),
@@ -109,6 +114,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any) (envelop
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/json")
+	// x-api-key is the documented header for /api/v3; Bearer also works.
 	req.Header.Set("x-api-key", c.APIKey)
 	res, err := c.HTTP.Do(req)
 	if err != nil {
@@ -262,6 +268,7 @@ func (c *Client) ReverseLookup(ctx context.Context, email string) (Person, error
 }
 
 // Balance reads remaining wallet credits.
+// Balance reads the account's remaining credits from the wallet endpoint.
 func (c *Client) Balance(ctx context.Context) (float64, error) {
 	env, err := c.get(ctx, "/api/v3/wallets/balance")
 	if err != nil {
