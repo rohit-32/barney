@@ -216,3 +216,35 @@ func TestProjectUpdateAndDeleteHTTP(t *testing.T) {
 		t.Fatalf("expected %s active after delete, got %s", first.ID, active.ID)
 	}
 }
+
+// The Today checklist asks whether each step is done. A saved site and a filled
+// ICP are facts even while the wizard is still at step 2, so they must report
+// true instead of leaving the list at 0 of 4.
+func TestStateReportsSiteAndICPBeforeCompletion(t *testing.T) {
+	srv, h, token := testServer(t)
+	ctx := context.Background()
+	if err := srv.Store.SaveProject(ctx, "Acme", "acme.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Store.SetSetting(ctx, "icp", store.ICP{Industries: []string{"SaaS"}, Titles: []string{"CTO"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Store.SetSetting(ctx, "setup", store.Setup{Step: 2, Domain: "acme.com"}); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := doRequest(h, token, http.MethodGet, "/api/v1/ui/state", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("state: %d %s", rec.Code, rec.Body.String())
+	}
+	var state uiState
+	if err := json.Unmarshal(rec.Body.Bytes(), &state); err != nil {
+		t.Fatal(err)
+	}
+	if state.Onboarded {
+		t.Fatal("the wizard is still at step 2")
+	}
+	if !state.SiteSet || !state.ICPSet {
+		t.Fatalf("checklist facts missing: site=%v icp=%v", state.SiteSet, state.ICPSet)
+	}
+}

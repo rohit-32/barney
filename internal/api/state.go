@@ -14,8 +14,12 @@ import (
 // uiState is the single document the dashboard reads, shaped exactly like the
 // mock's `S` object.
 type uiState struct {
-	View         string          `json:"view"`
-	Onboarded    bool            `json:"onboarded"`
+	View      string `json:"view"`
+	Onboarded bool   `json:"onboarded"`
+	// SiteSet and ICPSet let the checklist report progress before the wizard is
+	// marked complete; Onboarded alone would show 0 of 4 with a site and ICP saved.
+	SiteSet      bool            `json:"siteSet"`
+	ICPSet       bool            `json:"icpSet"`
 	SetupStep    int             `json:"setupStep"`
 	Paused       bool            `json:"paused"`
 	Project      uiProject       `json:"project"`
@@ -205,11 +209,16 @@ func (s *Server) buildState(ctx context.Context) (uiState, error) {
 		View:      "today",
 		Onboarded: setup.Completed,
 		SetupStep: setup.Step,
-		Paused:    sending.Paused,
-		Project:   uiProject{Name: project.Name, Domain: project.Domain, Description: project.Description},
-		ICP:       icp,
-		Offers:    offers,
-		Sending:   sending,
+		// The checklist below asks "is each step done", not "did the wizard
+		// finish": a site that was analysed and an ICP that holds industries are
+		// facts even while the wizard sits at step 2.
+		SiteSet: project.Domain != "",
+		ICPSet:  len(icp.Industries) > 0 && len(icp.Titles) > 0,
+		Paused:  sending.Paused,
+		Project: uiProject{Name: project.Name, Domain: project.Domain, Description: project.Description},
+		ICP:     icp,
+		Offers:  offers,
+		Sending: sending,
 	}
 	sentToday, sentCap := s.Store.DailySendCounts(ctx)
 	st.SentToday, st.SentCap = sentToday, sentCap

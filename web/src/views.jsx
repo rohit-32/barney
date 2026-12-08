@@ -37,8 +37,8 @@ export function Today() {
   const running = S.templates.filter((t) => t.on).length;
   const drafts = S.outbox.filter((o) => o.status === "draft").length;
   const checks = [
-    { t: "Add your site", d: "We read the site and draft the ICP and offers.", done: S.onboarded, go: "setup" },
-    { t: "Review the ICP", d: "Industries, size, titles, geography and tech triggers.", done: S.onboarded, go: "setup" },
+    { t: "Add your site", d: "We read the site and draft the ICP and offers.", done: S.onboarded || S.siteSet, go: "setup" },
+    { t: "Review the ICP", d: "Industries, size, titles, geography and tech triggers.", done: S.onboarded || S.icpSet, go: "setup" },
     { t: "Connect a mailbox", d: "Gmail or Microsoft. Warmup starts on first send.", done: S.mailboxes.length > 0, go: "settings" },
     { t: "Approve the first sequence", d: `${drafts} drafts waiting in the outbox.`, done: S.sentToday > 0, go: "outbox" }
   ];
