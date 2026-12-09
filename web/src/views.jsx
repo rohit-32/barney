@@ -11,15 +11,19 @@ function Foot({ sending }) {
   );
 }
 
-function Stepper({ step }) {
+// Each step is ticked from the data it owns, never from the wizard position: a
+// project saved at step 3 with no mailbox must not show Mailboxes as done.
+function Stepper({ step, done = [], onPick }) {
   const names = ["Site", "ICP & offers", "Mailboxes", "Ready"];
   return (
     <div className="steps">
       {names.map((name, i) => (
         <Fragment key={name}>
-          <div className={`st ${i === step ? "on" : ""} ${i < step ? "done" : ""}`}>
-            <span className="num">{i < step ? "✓" : i + 1}</span>{name}
-          </div>
+          <button type="button" className={`st ${i === step ? "on" : ""} ${done[i] ? "done" : ""}`}
+            onClick={() => onPick && onPick(i)} disabled={!onPick}
+            aria-current={i === step ? "step" : undefined}>
+            <span className="num">{done[i] ? "✓" : i + 1}</span>{name}
+          </button>
           {i < names.length - 1 ? <span className="bar" /> : null}
         </Fragment>
       ))}
@@ -126,6 +130,14 @@ export function Today() {
 
 export function Setup() {
   const { S, act, openModal, setView, toast } = useApp();
+  // Facts behind each step, so the stepper shows real progress.
+  const stepDone = [
+    S.onboarded || S.siteSet,
+    S.onboarded || S.icpSet,
+    S.mailboxes.length > 0,
+    S.onboarded
+  ];
+  const jump = (i) => setStep(i);
   const [step, setStep] = useState(S.setupStep);
   const [domain, setDomain] = useState(S.project.domain || "");
   const [icp, setIcp] = useState(S.icp);
@@ -166,7 +178,7 @@ export function Setup() {
   if (step === 0) {
     return (
       <div className="wizard">
-        <Stepper step={0} />
+        <Stepper step={0} done={stepDone} onPick={jump} />
         <div className="card hero">
           <h2>Add the site you sell</h2>
           <p>Barney reads it, works out who buys this and what to say. You review everything before a single email exists.</p>
@@ -186,7 +198,7 @@ export function Setup() {
   if (step === 1) {
     return (
       <div className="wizard">
-        <Stepper step={1} />
+        <Stepper step={1} done={stepDone} onPick={jump} />
         <div className="banner" style={{ marginBottom: "1rem" }}>
           <b>Drafted by Barney from {S.project.domain}.</b> Everything below is editable — the ICP drives discovery, the offers drive the copy.
         </div>
@@ -229,7 +241,7 @@ export function Setup() {
   if (step === 2) {
     return (
       <div className="wizard">
-        <Stepper step={2} />
+        <Stepper step={2} done={stepDone} onPick={jump} />
         <h2 className="sec">Mailboxes <span className="n">one or many · each gets its own warmup</span></h2>
         <div className="card">
           {S.mailboxes.map((m) => (
@@ -261,7 +273,7 @@ export function Setup() {
 
   return (
     <div className="wizard">
-      <Stepper step={3} />
+      <Stepper step={3} done={stepDone} onPick={jump} />
       <div className="card hero">
         <h2>Ready.</h2>
         <p>Barney will discover companies that match the ICP, profile them, find the people, verify the addresses and draft three sequences. Nothing sends until you approve it.</p>
