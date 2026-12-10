@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/oc-products/barney/internal/domain"
+	"github.com/oc-products/barney/internal/store"
 )
 
 // discover turns the ICP into searches, then keeps normalised, de-duped
@@ -19,10 +20,21 @@ func (a *Agent) discover(ctx context.Context, s *State) (*State, error) {
 		a.noteOnce(ctx, "discovery", s.Reason)
 		return s, nil // keep the queued job for when setup is finished
 	}
-	if a.Search == nil {
+	if !searcherAvailable(a.Search) {
 		s.Reason = "discovery: no search provider configured"
 		a.noteOnce(ctx, "discovery", s.Reason)
 		return s, nil // keep the queued job for when a key is added
+	}
+	// Claim the queued manual job only now that discovery can actually run.
+	// The early returns above deliberately leave it pending and unclaimed, so
+	// waiting for setup/a key burns no attempts. On the automatic path there
+	// is no due job and JobID stays empty.
+	job, claimed, err := a.Store.ClaimJob(ctx, ActionDiscover)
+	if err != nil {
+		return s, err
+	}
+	if claimed {
+		s.JobID = job.ID
 	}
 	excludeWords := icp.Exclude
 	if len(excludeWords) == 0 {
@@ -30,9 +42,15 @@ func (a *Agent) discover(ctx context.Context, s *State) (*State, error) {
 	}
 	queries := buildQueries(icp.Industries, icp.Geo, 6)
 	kept, dropped := 0, 0
+	failedQueries := 0
+	var firstSearchErr error
 	for _, q := range queries {
 		results, err := a.Search.Search(ctx, q)
 		if err != nil {
+			failedQueries++
+			if firstSearchErr == nil {
+				firstSearchErr = err
+			}
 			a.logEvent(ctx, "discovery", "search failed: "+err.Error(), false)
 			continue
 		}
@@ -73,8 +91,27 @@ func (a *Agent) discover(ctx context.Context, s *State) (*State, error) {
 			}
 		}
 	}
-	a.Store.SetSetting(ctx, "last_discover", a.now().Format("2006-01-02T15:04:05Z07:00"))
-	a.Store.RetireJobs(ctx, "discover")
+	// A run where every search failed is a failure, not an empty result:
+	// finish the job with an error so it backs off and retries (or dead-
+	// letters) instead of being retired as done and suppressing discovery
+	// for six hours via last_discover. Partial failure still counts as a
+	// successful run — the kept results are real.
+	var runErr error
+	if len(queries) > 0 && failedQueries == len(queries) {
+		runErr = fmt.Errorf("all %d searches failed: %w", len(queries), firstSearchErr)
+	}
+	if s.JobID != "" {
+		if err := a.Store.FinishJob(ctx, s.JobID, runErr); err != nil {
+			a.logEvent(ctx, "discovery", "finish discovery job: "+err.Error(), false)
+		}
+	}
+	if runErr != nil {
+		s.Reason = runErr.Error()
+		s.Result = "discovery failed: " + runErr.Error()
+		a.logEvent(ctx, "discovery", "discovery failed: "+runErr.Error(), true)
+		return s, nil
+	}
+	a.Store.SetSetting(ctx, "last_discover", a.now().Format(store.TimeFormat))
 	a.Store.AddUsage(ctx, "serper", "", 0, 0, 0)
 	a.logEvent(ctx, "discovery", fmt.Sprintf("ICP search · %d companies kept · %d dropped", kept, dropped), false)
 	s.Result = fmt.Sprintf("%d kept, %d dropped", kept, dropped)

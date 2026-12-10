@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -37,10 +38,31 @@ func (s *Store) RecentEvents(ctx context.Context, limit int) ([]Event, error) {
 }
 
 // ---------------------------------------------------------------- job queue
+//
+// Lifecycle: pending --ClaimJob--> running --FinishJob(nil)--> done
+//                                      \--FinishJob(err)--> pending (backoff)
+//                                                           \-> dead (attempts exhausted)
+// A running job whose lease expires (crash) is reclaimable by the next
+// ClaimJob; a job that keeps losing its lease is dead-lettered instead of
+// looping forever.
+
+const (
+	// MaxJobAttempts bounds claim cycles per job.
+	MaxJobAttempts = 3
+	// JobLease is how long a claim lasts before it may be reclaimed.
+	JobLease = 15 * time.Minute
+)
 
 // ErrJobExists is returned when an active job for the same kind and subject
 // already exists.
 var ErrJobExists = errors.New("job already queued")
+
+// ErrJobNotFound is returned when finishing a job that does not exist.
+var ErrJobNotFound = errors.New("job not found")
+
+// ErrJobNotRunning is returned when finishing a job that is not currently
+// claimed (pending, done or dead).
+var ErrJobNotRunning = errors.New("job not running")
 
 // EnqueueJob inserts a pending job unless an active one exists.
 func (s *Store) EnqueueJob(ctx context.Context, kind, subjectID string, runAt time.Time) (Job, error) {
@@ -59,78 +81,137 @@ func (s *Store) EnqueueJob(ctx context.Context, kind, subjectID string, runAt ti
 	return j, nil
 }
 
-// ClaimJob atomically leases the oldest due job.
-func (s *Store) ClaimJob(ctx context.Context) (Job, bool, error) {
+// ClaimJob atomically leases the oldest due job of the given kind. Due means
+// pending with run_at reached, or running with an expired lease (the previous
+// owner crashed — reclaiming it counts as a new attempt). Expired jobs that
+// have already used every attempt are dead-lettered and skipped.
+func (s *Store) ClaimJob(ctx context.Context, kind string) (Job, bool, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return Job{}, false, err
 	}
 	defer tx.Rollback()
-	var j Job
-	err = tx.QueryRowContext(ctx, `SELECT id, kind, subject_id, status, run_at, attempts, lease_until, last_error, created_at
-		FROM jobs WHERE status = 'pending' AND run_at <= ? ORDER BY run_at, created_at LIMIT 1`, stamp(s.now())).
-		Scan(&j.ID, &j.Kind, &j.SubjectID, &j.Status, &j.RunAt, &j.Attempts, &j.LeaseUntil, &j.LastError, &j.CreatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Job{}, false, nil
+	now := s.now()
+	nowStamp := stamp(now)
+	deadLettered := false
+	for {
+		var j Job
+		err := tx.QueryRowContext(ctx, `SELECT id, kind, subject_id, status, run_at, attempts, lease_until, last_error, created_at
+			FROM jobs WHERE kind = ? AND ((status = 'pending' AND run_at <= ?) OR (status = 'running' AND lease_until != '' AND lease_until < ?))
+			ORDER BY run_at, created_at LIMIT 1`, kind, nowStamp, nowStamp).
+			Scan(&j.ID, &j.Kind, &j.SubjectID, &j.Status, &j.RunAt, &j.Attempts, &j.LeaseUntil, &j.LastError, &j.CreatedAt)
+		if errors.Is(err, sql.ErrNoRows) {
+			// Commit any dead-letters written above before reporting empty.
+			if deadLettered {
+				if err := tx.Commit(); err != nil {
+					return Job{}, false, err
+				}
+			}
+			return Job{}, false, nil
+		}
+		if err != nil {
+			return Job{}, false, err
+		}
+		if j.Status == "running" && j.Attempts >= MaxJobAttempts {
+			// Crash loop: dead-letter it and look for the next job.
+			if _, err := tx.ExecContext(ctx, `UPDATE jobs SET status = 'dead', lease_until = '', last_error = ? WHERE id = ? AND status = 'running'`,
+				fmt.Sprintf("lease expired after %d attempts", j.Attempts), j.ID); err != nil {
+				return Job{}, false, err
+			}
+			deadLettered = true
+			continue
+		}
+		lease := stamp(now.Add(JobLease))
+		res, err := tx.ExecContext(ctx, `UPDATE jobs SET status = 'running', attempts = attempts + 1, lease_until = ? WHERE id = ? AND status = ?`, lease, j.ID, j.Status)
+		if err != nil {
+			return Job{}, false, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			continue // raced with another claim; re-read the queue
+		}
+		if err := tx.Commit(); err != nil {
+			return Job{}, false, err
+		}
+		j.Status = "running"
+		j.Attempts++
+		j.LeaseUntil = lease
+		return j, true, nil
 	}
-	if err != nil {
-		return Job{}, false, err
-	}
-	lease := stamp(s.now().Add(15 * time.Minute))
-	res, err := tx.ExecContext(ctx, `UPDATE jobs SET status = 'running', attempts = attempts + 1, lease_until = ? WHERE id = ? AND status = 'pending'`, lease, j.ID)
-	if err != nil {
-		return Job{}, false, err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return Job{}, false, nil
-	}
-	if err := tx.Commit(); err != nil {
-		return Job{}, false, err
-	}
-	j.Status = "running"
-	j.Attempts++
-	j.LeaseUntil = lease
-	return j, true, nil
 }
 
-// FinishJob marks a job done or failed. Failed jobs return to pending with a
-// backoff when attempts remain.
+// FinishJob completes a claimed job. Success marks it done. Failure returns
+// it to pending with a quadratic backoff (1m, 4m, …) while attempts remain,
+// then dead-letters it. Only a running job can be finished: finishing a
+// pending/done/dead job is an error rather than a silent status rewrite.
 func (s *Store) FinishJob(ctx context.Context, id string, jobErr error) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	var attempts int
 	var status string
-	if err := s.DB.QueryRowContext(ctx, `SELECT attempts, status FROM jobs WHERE id = ?`, id).Scan(&attempts, &status); err != nil {
+	err = tx.QueryRowContext(ctx, `SELECT attempts, status FROM jobs WHERE id = ?`, id).Scan(&attempts, &status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrJobNotFound
+	}
+	if err != nil {
 		return err
 	}
-	if jobErr == nil {
-		_, err := s.DB.ExecContext(ctx, `UPDATE jobs SET status = 'done', lease_until = '', last_error = '' WHERE id = ?`, id)
+	if status != "running" {
+		return fmt.Errorf("%w: job %s is %s", ErrJobNotRunning, id, status)
+	}
+	var res sql.Result
+	switch {
+	case jobErr == nil:
+		res, err = tx.ExecContext(ctx, `UPDATE jobs SET status = 'done', lease_until = '', last_error = '' WHERE id = ? AND status = 'running'`, id)
+	case attempts >= MaxJobAttempts:
+		res, err = tx.ExecContext(ctx, `UPDATE jobs SET status = 'dead', lease_until = '', last_error = ? WHERE id = ? AND status = 'running'`,
+			truncateJobError(jobErr.Error()), id)
+	default:
+		n := attempts
+		if n < 1 {
+			n = 1
+		}
+		backoff := time.Duration(n*n) * time.Minute
+		res, err = tx.ExecContext(ctx, `UPDATE jobs SET status = 'pending', run_at = ?, lease_until = '', last_error = ? WHERE id = ? AND status = 'running'`,
+			stamp(s.now().Add(backoff)), truncateJobError(jobErr.Error()), id)
+	}
+	if err != nil {
 		return err
 	}
-	msg := jobErr.Error()
-	if attempts >= 3 {
-		_, err := s.DB.ExecContext(ctx, `UPDATE jobs SET status = 'dead', lease_until = '', last_error = ? WHERE id = ?`, msg, id)
-		return err
+	if rows, _ := res.RowsAffected(); rows != 1 {
+		return fmt.Errorf("%w: job %s changed underfoot", ErrJobNotRunning, id)
 	}
-	backoff := time.Duration(attempts*attempts) * time.Minute
-	_, err := s.DB.ExecContext(ctx, `UPDATE jobs SET status = 'pending', run_at = ?, lease_until = '', last_error = ? WHERE id = ?`,
-		stamp(s.now().Add(backoff)), msg, id)
-	return err
+	return tx.Commit()
 }
 
-// HasActiveJob reports whether kind/subject is pending or running.
+func truncateJobError(msg string) string {
+	const max = 500
+	r := []rune(msg)
+	if len(r) <= max {
+		return msg
+	}
+	return string(r[:max]) + "…"
+}
+
+// HasActiveJob reports whether kind/subject is pending or running, whatever
+// its scheduled time. Use it to know a job exists, not that it is due.
 func (s *Store) HasActiveJob(ctx context.Context, kind, subjectID string) bool {
 	var n int
 	_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE kind = ? AND subject_id = ? AND status IN ('pending','running')`, kind, subjectID).Scan(&n)
 	return n > 0
 }
 
-// RequeueStaleJobs releases leases older than the heartbeat.
-func (s *Store) RequeueStaleJobs(ctx context.Context) {
-	_, _ = s.DB.ExecContext(ctx, `UPDATE jobs SET status = 'pending', lease_until = '' WHERE status = 'running' AND lease_until != '' AND lease_until < ?`, stamp(s.now()))
-}
-
-// RetireJobs completes every pending job of a kind (manual run drained it).
-func (s *Store) RetireJobs(ctx context.Context, kind string) {
-	_, _ = s.DB.ExecContext(ctx, `UPDATE jobs SET status = 'done', lease_until = '' WHERE kind = ? AND status IN ('pending','running')`, kind)
+// HasDueJob reports whether kind/subject can be claimed right now: pending
+// and run_at reached, or running with an expired lease. A job waiting out a
+// retry backoff (or scheduled for the future) is active but not due.
+func (s *Store) HasDueJob(ctx context.Context, kind, subjectID string) bool {
+	now := stamp(s.now())
+	var n int
+	_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE kind = ? AND subject_id = ? AND ((status = 'pending' AND run_at <= ?) OR (status = 'running' AND lease_until != '' AND lease_until < ?))`,
+		kind, subjectID, now, now).Scan(&n)
+	return n > 0
 }
 
 // PendingJobs counts queued work, shown in Settings.
@@ -144,8 +225,9 @@ func isUniqueViolation(err error) bool {
 	if err == nil {
 		return false
 	}
-	msg := err.Error()
-	return strings.Contains(msg, "UNIQUE constraint failed") || strings.Contains(msg, "constraint failed")
+	// Only the jobs_active unique index should surface as ErrJobExists;
+	// other constraint failures (FK, CHECK, PK) are real errors.
+	return strings.Contains(err.Error(), "UNIQUE constraint failed")
 }
 
 // DailySendCounts returns today's sends per mailbox for the sidebar.

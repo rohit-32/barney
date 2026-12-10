@@ -91,6 +91,10 @@ type State struct {
 	Sent      int
 	Replies   int
 
+	// JobID is the claimed manual discovery job for this run, or "" when
+	// discovery is running on the automatic path with no queued job.
+	JobID string
+
 	MaxPerRun int
 }
 
@@ -140,12 +144,13 @@ func New(st *store.Store, search Searcher, people PeopleFinder, writer Writer, s
 	return a, nil
 }
 
-// Run executes exactly one action against the agent's current store.
+// Run executes exactly one action against the agent's current store. Expired
+// job leases are reclaimed at claim time (store.ClaimJob), so no separate
+// requeue step is needed here.
 func (a *Agent) Run(ctx context.Context) (*State, error) {
 	if a == nil || a.runnable == nil {
 		return nil, errors.New("agent: not initialised")
 	}
-	a.Store.RequeueStaleJobs(ctx)
 	return a.runnable.Invoke(ctx, &State{})
 }
 
@@ -171,6 +176,31 @@ func (a *Agent) now() time.Time {
 
 func (a *Agent) logEvent(ctx context.Context, kind, text string, needs bool) {
 	a.Store.AddEvent(ctx, kind, text, needs)
+}
+
+// searcherAvailable reports whether a search provider is configured. A nil
+// searcher and a hot-swappable holder with no client inside both count as
+// not configured, so "no provider" stays deferrable (queued work waits)
+// rather than becoming a failing provider.
+func searcherAvailable(s Searcher) bool {
+	if s == nil {
+		return false
+	}
+	if a, ok := s.(interface{ Available() bool }); ok {
+		return a.Available()
+	}
+	return true
+}
+
+// peopleAvailable is searcherAvailable for the enrichment provider.
+func peopleAvailable(p PeopleFinder) bool {
+	if p == nil {
+		return false
+	}
+	if a, ok := p.(interface{ Available() bool }); ok {
+		return a.Available()
+	}
+	return true
 }
 
 // buildGraph assembles START → load → decide → {action} → END.

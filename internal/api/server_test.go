@@ -79,6 +79,39 @@ func TestDiscoverEnqueuesExactlyOnce(t *testing.T) {
 	}
 }
 
+// TestIntegrationChangeRefreshesProviders: saving/deleting a Serper/Enrich/
+// DataForSEO key must trigger the provider rebuild (so the change applies
+// without a restart); unrelated keys must not.
+func TestIntegrationChangeRefreshesProviders(t *testing.T) {
+	srv, h, token := testServer(t)
+	calls := 0
+	srv.RefreshProviders = func(_ context.Context) { calls++ }
+
+	rec := doRequest(h, token, http.MethodPost, "/api/v1/integrations/SERPER_API_KEY", `{"value":"k"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("set serper key: %d %s", rec.Code, rec.Body.String())
+	}
+	if calls != 1 {
+		t.Fatalf("refresh calls = %d, want 1 after setting a provider key", calls)
+	}
+
+	rec = doRequest(h, token, http.MethodDelete, "/api/v1/integrations/SERPER_API_KEY", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete serper key: %d %s", rec.Code, rec.Body.String())
+	}
+	if calls != 2 {
+		t.Fatalf("refresh calls = %d, want 2 after deleting a provider key", calls)
+	}
+
+	rec = doRequest(h, token, http.MethodPost, "/api/v1/integrations/OPENAI_API_KEY", `{"value":"k"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("set openai key: %d %s", rec.Code, rec.Body.String())
+	}
+	if calls != 2 {
+		t.Fatalf("refresh calls = %d, want still 2 after unrelated key", calls)
+	}
+}
+
 func TestHealthAndStateHTTP(t *testing.T) {
 	_, h, token := testServer(t)
 	if rec := doRequest(h, "", http.MethodGet, "/healthz", ""); rec.Code != http.StatusOK {

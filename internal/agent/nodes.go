@@ -21,7 +21,7 @@ func (a *Agent) load(ctx context.Context, s *State) (*State, error) {
 	if sending.MaxCredits > 0 {
 		a.MaxCredits = sending.MaxCredits
 	}
-	s.Enrichable = a.People != nil
+	s.Enrichable = peopleAvailable(a.People)
 
 	due, _ := a.Store.DueApproved(ctx, 1)
 	s.Due = len(due)
@@ -39,11 +39,15 @@ func (a *Agent) load(ctx context.Context, s *State) (*State, error) {
 		}
 	}
 
-	// Discovery runs when a manual job is queued, or when the ICP is ready and
-	// the pipeline drained for six hours.
+	// Discovery runs when a manual job is due, or when the ICP is ready and
+	// the pipeline drained for six hours. A manual job that is merely active
+	// (waiting out a retry backoff, or scheduled ahead) suppresses the
+	// automatic path so its timing is honoured.
 	lastDiscover := store.ParseStamp(settingString(ctx, a, "last_discover"))
-	s.Discover = a.Store.HasActiveJob(ctx, "discover", "") ||
-		(s.ICPReady && s.ToProfile == 0 && s.ToEnrich == 0 && s.ToWrite == 0 && s.Due == 0 &&
+	manualDue := a.Store.HasDueJob(ctx, "discover", "")
+	manualPending := a.Store.HasActiveJob(ctx, "discover", "")
+	s.Discover = manualDue ||
+		(!manualPending && s.ICPReady && s.ToProfile == 0 && s.ToEnrich == 0 && s.ToWrite == 0 && s.Due == 0 &&
 			(lastDiscover.IsZero() || now.Sub(lastDiscover) > 6*time.Hour))
 	return s, nil
 }

@@ -122,6 +122,9 @@ func (a *Agent) toolSearch(ctx context.Context, _ ToolContext, input json.RawMes
 	if a.Search == nil {
 		return ToolResult{}, fmt.Errorf("search is not configured")
 	}
+	if av, ok := a.Search.(interface{ Available() bool }); ok && !av.Available() {
+		return ToolResult{}, fmt.Errorf("search is not configured")
+	}
 	results, err := a.Search.Search(ctx, in.Query)
 	if err != nil {
 		return ToolResult{}, err

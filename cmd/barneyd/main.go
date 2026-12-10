@@ -94,13 +94,14 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Binding beyond loopback exposes an unauthenticated API. That is the
-	// intended deployment behind a reverse proxy, but it must be said out loud.
+	// Binding beyond loopback exposes the (authenticated) API beyond this
+	// machine. That is the intended deployment behind a TLS-terminating
+	// reverse proxy, but it must be said out loud.
 	if host, _, err := net.SplitHostPort(cfg.BindAddr); err == nil {
 		switch host {
 		case "127.0.0.1", "localhost", "::1":
 		default:
-			log.Warn("listening beyond loopback without built-in auth — put this behind a reverse proxy", "addr", cfg.BindAddr)
+			log.Warn("listening beyond loopback — terminate TLS at a reverse proxy and forward X-Forwarded-Proto so the refresh cookie is Secure", "addr", cfg.BindAddr)
 		}
 	}
 
@@ -117,27 +118,25 @@ func main() {
 	defer st.Close()
 
 	model := llm.NewSwitch(modelClient(ctx, st))
-	enrichKey := st.EnvOrSecret(ctx, "ENRICH_API_KEY")
-	var enrichClient *enrich.Client
-	if enrichKey != "" {
-		enrichClient = enrich.New(env("ENRICH_BASE_URL"), enrichKey, 100)
-	}
+	// Provider clients are hot-swappable (same pattern as llm.Switch): keys
+	// saved or deleted in Settings take effect without a restart, so the
+	// agent, assistant and API share these holders instead of boot-time
+	// clients. A key in the environment still wins over the stored one.
+	serperSwitch := agent.NewSearchSwitch(agent.NewSerper(st.EnvOrSecret(ctx, "SERPER_API_KEY")))
+	enrichSwitch := enrich.NewSwitch(buildEnrichClient(ctx, st))
+	ranksSwitch := dataforseo.NewSwitch(buildRanksClient(ctx, st))
 	renderer := browser.New(browser.ConfigFromEnv(), agent.SafeClient())
-	var ranks *dataforseo.Client
-	if c := dataforseo.New(st.EnvOrSecret(ctx, "DATAFORSEO_LOGIN"), st.EnvOrSecret(ctx, "DATAFORSEO_PASSWORD"), 1.0); c != nil {
-		ranks = c
-	}
 	svc := service.New(st, model, log)
 	mailSvc := mail.NewService(st, log)
 	ag, err := agent.New(
 		st,
-		agent.NewSerper(st.EnvOrSecret(ctx, "SERPER_API_KEY")),
-		enrichClient,
+		serperSwitch,
+		enrichSwitch,
 		agent.NewWriter(model),
 		mailSvc,
 		mailSvc,
 		renderer,
-		ranks,
+		ranksSwitch,
 		log,
 	)
 	if err != nil {
@@ -196,9 +195,16 @@ func main() {
 		return
 	}
 
-	chat := assistant.New(st, svc, model, renderer, serperResults(st, ctx), ranks, log)
+	chat := assistant.New(st, svc, model, renderer, serperAdapter{client: serperSwitch}, ranksSwitch, log)
 	authMgr := auth.New(cfg.AdminUser, cfg.AdminPass, cfg.JWTSecret, st)
-	srv, handler := api.New(log, st, svc, ag, mailSvc, model, enrichClient, authMgr, trigger)
+	srv, handler := api.New(log, st, svc, ag, mailSvc, model, enrichSwitch, authMgr, trigger)
+	// Saving/deleting a provider key in Settings rebuilds these clients in
+	// place (env still wins). No restart needed.
+	handler.RefreshProviders = func(ctx context.Context) {
+		serperSwitch.Set(agent.NewSerper(st.EnvOrSecret(ctx, "SERPER_API_KEY")))
+		enrichSwitch.Set(buildEnrichClient(ctx, st))
+		ranksSwitch.Set(buildRanksClient(ctx, st))
+	}
 	handler.BrowserName = renderer.Name()
 	if model != nil {
 		handler.ModelName = model.Name()
@@ -210,6 +216,7 @@ func main() {
 	} else {
 		log.Warn("no model configured: writer and assistant use the deterministic fallback; add a key in Settings")
 	}
+	log.Info("providers ready", "serper", serperSwitch.Available(), "enrich", enrichSwitch.Available(), "dataforseo", ranksSwitch.Available())
 	log.Info("api listening", "addr", cfg.BindAddr)
 	if err := (echo.StartConfig{Address: cfg.BindAddr, HideBanner: true}).Start(ctx, srv); err != nil {
 		log.Error("api stopped", "error", err)
@@ -217,17 +224,36 @@ func main() {
 	}
 }
 
-// serperResults adapts agent.Searcher to the assistant's string result shape.
-func serperResults(st *store.Store, ctx context.Context) assistant.Searcher {
-	client := agent.NewSerper(st.EnvOrSecret(ctx, "SERPER_API_KEY"))
-	if client == nil {
-		return nil
+// buildEnrichClient builds the Enrich client for the currently configured
+// key (env wins over store), or nil when no key is configured.
+func buildEnrichClient(ctx context.Context, st *store.Store) *enrich.Client {
+	if key := st.EnvOrSecret(ctx, "ENRICH_API_KEY"); key != "" {
+		return enrich.New(env("ENRICH_BASE_URL"), key, 100)
 	}
-	return serperAdapter{client: client}
+	return nil
 }
 
+// buildRanksClient builds the DataForSEO client for the currently configured
+// credentials, or nil when either half is missing.
+func buildRanksClient(ctx context.Context, st *store.Store) *dataforseo.Client {
+	return dataforseo.New(st.EnvOrSecret(ctx, "DATAFORSEO_LOGIN"), st.EnvOrSecret(ctx, "DATAFORSEO_PASSWORD"), 1.0)
+}
+
+// serperAdapter adapts agent.Searcher to the assistant's string result shape.
+// It wraps the shared SearchSwitch, so it tracks key changes live.
 type serperAdapter struct {
 	client agent.Searcher
+}
+
+// Available reports whether the wrapped searcher has a client installed.
+func (s serperAdapter) Available() bool {
+	if s.client == nil {
+		return false
+	}
+	if av, ok := s.client.(interface{ Available() bool }); ok {
+		return av.Available()
+	}
+	return true
 }
 
 func (s serperAdapter) Search(ctx context.Context, query string) ([]string, error) {

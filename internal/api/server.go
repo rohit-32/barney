@@ -34,16 +34,22 @@ import (
 // Server holds the dependencies every handler needs. Providers are interfaces
 // so the API boots without keys.
 type Server struct {
-	Log     *slog.Logger
-	Store   *store.Store
-	Agent   *agent.Agent
-	Svc     *service.Service
-	LLM     llm.Client
-	Mail    *mail.Service
-	Enrich  *enrich.Client
-	HTTP    *http.Client
-	Trigger func()
-	Now     func() time.Time
+	Log   *slog.Logger
+	Store *store.Store
+	Agent *agent.Agent
+	Svc   *service.Service
+	LLM   llm.Client
+	Mail  *mail.Service
+	// Enrich is the hot-swappable Enrich holder shared with the agent, so a
+	// key saved in Settings applies without a restart.
+	Enrich *enrich.Switch
+	HTTP   *http.Client
+	// RefreshProviders rebuilds the boot-time provider clients (Serper,
+	// Enrich, DataForSEO) from the store after an integration key changes.
+	// Wired in main; nil in tests that do not exercise provider changes.
+	RefreshProviders func(ctx context.Context)
+	Trigger          func()
+	Now              func() time.Time
 
 	// Assistant is the chat runtime; nil when no tool-capable model is set.
 	Assistant *assistant.Agent
@@ -62,7 +68,7 @@ type Server struct {
 
 // New builds the HTTP surface: the embedded React dashboard and tracker on /,
 // and the JSON API under /api/v1.
-func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agent, mailSvc *mail.Service, model llm.Client, enrichClient *enrich.Client, authMgr *auth.Manager, trigger func()) (*echo.Echo, *Server) {
+func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agent, mailSvc *mail.Service, model llm.Client, enrichClient *enrich.Switch, authMgr *auth.Manager, trigger func()) (*echo.Echo, *Server) {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -264,15 +270,13 @@ func (s *Server) handleComplete(c *echo.Context) error {
 
 func (s *Server) handleDiscover(c *echo.Context) error {
 	ctx := c.Request().Context()
-	job, err := s.Store.EnqueueJob(ctx, "discover", "", s.now())
-	if err == store.ErrJobExists {
+	job, err := s.Svc.Discover(ctx)
+	if errors.Is(err, store.ErrJobExists) {
 		return bad(c, http.StatusConflict, "discovery already queued")
 	}
 	if err != nil {
 		return bad(c, http.StatusInternalServerError, err.Error())
 	}
-	s.Store.AddEvent(ctx, "discovery", "discovery queued", false)
-	s.trigger(ctx)
 	return c.JSON(http.StatusAccepted, map[string]any{"ok": true, "job": job.ID})
 }
 
@@ -656,6 +660,18 @@ type integrationRequest struct {
 	Pair string `json:"pair"`
 }
 
+// refreshProvidersFor rebuilds the Serper/Enrich/DataForSEO clients after
+// one of their keys changes, so the agent and assistant pick the change up
+// without a restart. LLM keys are handled separately by the model endpoint.
+func (s *Server) refreshProvidersFor(ctx context.Context, name string) {
+	switch name {
+	case "SERPER_API_KEY", "ENRICH_API_KEY", "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD":
+		if s.RefreshProviders != nil {
+			s.RefreshProviders(ctx)
+		}
+	}
+}
+
 func (s *Server) handleSetIntegration(c *echo.Context) error {
 	var req integrationRequest
 	if err := c.Bind(&req); err != nil {
@@ -678,6 +694,7 @@ func (s *Server) handleSetIntegration(c *echo.Context) error {
 		return bad(c, http.StatusInternalServerError, err.Error())
 	}
 	s.Store.AddEvent(ctx, "integration", name+" stored encrypted", false)
+	s.refreshProvidersFor(ctx, name)
 	return c.JSON(http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -707,6 +724,7 @@ func (s *Server) handleDeleteIntegration(c *echo.Context) error {
 	delete(tests, name)
 	_ = s.Store.SetSetting(ctx, "integration_tests", tests)
 	s.Store.AddEvent(ctx, "integration", name+" removed", false)
+	s.refreshProvidersFor(ctx, name)
 	fromEnv := s.env(name) != ""
 	msg := "removed"
 	if fromEnv {

@@ -13,7 +13,7 @@ import (
 // enrich resolves people and verifies addresses for profiled companies. A
 // provider 402 or the per-run credit cap stops the run and records why.
 func (a *Agent) enrich(ctx context.Context, s *State) (*State, error) {
-	if a.People == nil {
+	if !peopleAvailable(a.People) {
 		s.Reason = "enrich: no provider configured"
 		s.Result = s.Reason
 		a.logEvent(ctx, "enrich", s.Reason, false)

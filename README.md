@@ -33,8 +33,10 @@ except login/refresh is protected by a 15-minute JWT with a rotating refresh
 cookie.
 
 The port defaults to **8181**; `.env` is read at boot. For a server behind a
-reverse proxy, set `BIND_HOST=0.0.0.0` (and optionally `PORT`). There is no
-built-in authentication in v1, so terminate auth at the proxy.
+reverse proxy, set `BIND_HOST=0.0.0.0` (and optionally `PORT`) and terminate
+TLS at the proxy, forwarding `X-Forwarded-Proto: https` so the refresh cookie
+is marked `Secure`. Authentication is built in (see above), so the proxy does
+not need to authenticate requests itself.
 
 
 ```bash
@@ -55,13 +57,16 @@ projects from the sidebar dropdown; the heartbeat runs every project.
 | `ENRICH_API_KEY` | people search + verification |
 | `DATAFORSEO_LOGIN` / `DATAFORSEO_PASSWORD` | SERP rank signals, chat research |
 | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `COMMANDCODE_API_KEY` | writer, replies, **assistant** |
-| `SMTP_*` / `IMAP_*` | sending and polling |
+| Mailbox credentials (Settings) | sending and polling — per mailbox: SMTP/IMAP, Gmail API or Microsoft Graph; there are no `SMTP_*` env keys |
 | `BARNEY_CHROME` / `BARNEY_CDP_URL` | which browser renders sites |
 
-Keys may also be entered in Settings and are stored AES-GCM encrypted. No key
+Keys may also be entered in Settings and are stored AES-GCM encrypted; saving
+or deleting one takes effect immediately (discovery, enrichment, SERP ranks
+and the model hot-swap — no restart), except that a key set in the environment
+still wins over the stored one. No key
 is required to boot; the wizard and dashboard work without one. The assistant
-needs a tool-capable model key (Anthropic or OpenAI); without one the dock
-explains what to add.
+needs a tool-capable model key (Anthropic, OpenAI or CommandCode); without one
+the dock explains what to add.
 
 Set `BARNEY_MOCK_MODEL=1` to give the assistant a scripted model and exercise
 the tool loop without a provider.
