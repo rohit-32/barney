@@ -42,9 +42,10 @@ func NewWriter(client llm.Client) Writer {
 
 const sequenceSystem = `You write cold email for a small, senior engineering studio.
 Rules: plain text only, no links, no images, no markdown. One signal hook per email,
-taken from the brief and never invented. Under 120 words per email. Exactly three
-steps: first contact, follow-up, and a polite close. Never claim clients or results
-that are not in the brief. Use {{first_name}} as the only merge tag.
+taken from the brief and never invented. Under 120 words per email. Exactly three steps:
+first contact, follow-up with new value (do not repeat the first proof), and a polite close.
+Never claim clients or results that are not in the brief. Use {{first_name}} as the only
+merge tag and reference the company specifically.
 Return JSON only, shaped like:
 [{"delay_hours":0,"subject":"...","body":"..."},
  {"delay_hours":72,"subject":"...","body":"..."},
@@ -63,21 +64,73 @@ Angle: %s
 Proof: %s
 Ask: %s
 Signal: %s — %s
+Signal evidence: %s
 What we sell: %s
 Write the three-step sequence.`,
 		in.Company.Name, in.Company.Domain, in.Company.Geo, in.Company.Size,
 		in.Prospect.Name, in.Prospect.Title,
 		in.Offer.Name, in.Offer.Angle, in.Offer.Proof, in.Offer.CTA,
-		in.Signal.Code, in.Signal.Value, in.Product)
+		in.Signal.Code, in.Signal.Value, in.Signal.Evidence, in.Product)
 	raw, err := w.Client.Complete(ctx, sequenceSystem, user)
 	if err != nil {
 		return fallback, nil
 	}
 	steps := parseSteps(raw)
-	if len(steps) < 2 {
+	if len(steps) != 3 || !usableSequence(steps) {
 		return fallback, nil
 	}
 	return steps, nil
+}
+
+// usableSequence enforces the writer contract so a malformed model reply does
+// not reach drafts: three plain-text emails, one merge tag, under 120 words.
+func usableSequence(steps []store.TemplateStep) bool {
+	hasTag := false
+	for i, s := range steps {
+		if strings.TrimSpace(s.Subject) == "" || strings.TrimSpace(s.Body) == "" {
+			return false
+		}
+		if len(s.Subject) > 80 {
+			return false
+		}
+		if len(strings.Fields(s.Body)) > 120 {
+			return false
+		}
+		lower := strings.ToLower(s.Body)
+		if strings.Contains(lower, "http://") || strings.Contains(lower, "https://") || strings.Contains(lower, "**") {
+			return false
+		}
+		if !validMergeTags(s.Subject) || !validMergeTags(s.Body) {
+			return false
+		}
+		if strings.Contains(s.Body, "{{first_name}}") {
+			hasTag = true
+		}
+		if i > 0 && s.DelayHours <= 0 {
+			return false
+		}
+	}
+	return hasTag
+}
+
+func validMergeTags(s string) bool {
+	for {
+		i := strings.Index(s, "{{")
+		if i < 0 {
+			return true
+		}
+		j := strings.Index(s[i:], "}}")
+		if j < 0 {
+			return false
+		}
+		tag := s[i : i+j+2]
+		switch tag {
+		case "{{first_name}}", "{{company}}", "{{company_name}}", "{{domain}}", "{{title}}":
+		default:
+			return false
+		}
+		s = s[i+j+2:]
+	}
 }
 
 func parseSteps(raw string) []store.TemplateStep {
@@ -119,46 +172,75 @@ func parseSteps(raw string) []store.TemplateStep {
 	return out
 }
 
-// FallbackSequence builds a usable three-step sequence with no model.
+// FallbackSequence builds a usable three-step sequence with no model. Bodies
+// stay template-safe: first name and company use merge tags when the caller
+// did not supply a concrete prospect/company.
 func FallbackSequence(in WriteInput) []store.TemplateStep {
-	first := firstName(in.Prospect.Name)
-	hook := in.Signal.Value
+	company := strings.TrimSpace(in.Company.Name)
+	if company == "" {
+		company = "{{company}}"
+	}
+	product := strings.TrimSpace(in.Product)
+	if product == "" {
+		product = "senior engineering capacity, fixed scope"
+	}
+	hook := strings.TrimSpace(in.Signal.Value)
 	if hook == "" {
 		hook = strings.ReplaceAll(in.Signal.Code, "_", " ")
 	}
-	subject := "quick one on " + strings.ToLower(in.Company.Name)
-	if in.Signal.Code == "HIRING_ROLE" {
-		subject = "the engineering hire"
-	}
-	if in.Signal.Code == "AI_BUILT_APP" || in.Signal.Code == "TECH_STACK" {
-		subject = "built with " + strings.ToLower(in.Signal.Value)
-		subject = strings.TrimSpace(subject)
-		if len(subject) < 8 {
-			subject = "your stack — quick one"
-		}
-	}
-	two := in.Offer.Proof
-	if two == "" {
-		two = "One recent build went from stalled to released without a rewrite."
-	}
+	subject := sequenceSubject(in, company)
+	followSubject := "following up on " + company
+	closeSubject := "closing the loop"
+	followSubject = truncateSubject(followSubject)
+	subject = truncateSubject(subject)
+
 	return []store.TemplateStep{
 		{
 			Delay: "Day 0", DelayHours: 0,
 			Subject: subject,
-			Body:    fmt.Sprintf("%s — %s.\n\n%s\n\n%s\n\n%s?", first, hook, in.Offer.Angle, in.Offer.Proof, in.Offer.CTA),
+			Body: fmt.Sprintf("{{first_name}} — %s.\n\n%s\n\nWe help %s with %s. %s\n\n%s?",
+				hook, in.Offer.Angle, company, product, in.Offer.Proof, in.Offer.CTA),
 		},
 		{
 			Delay: "Day 3", DelayHours: 72,
-			Subject: "one thing we shipped",
-			Body: fmt.Sprintf("%s — one thing worth adding: %s\n\nHappy to send the shape of it if useful.",
-				first, two),
+			Subject: followSubject,
+			Body: fmt.Sprintf("{{first_name}} — circling back on %s. If it helps, I can share a short plan for %s and how we handle %s. Worth a look?",
+				company, in.Offer.Name, product),
 		},
 		{
 			Delay: "Day 7", DelayHours: 168,
-			Subject: "leave it here",
-			Body:    "Leaving it here. If the timing changes, my door is open.",
+			Subject: closeSubject,
+			Body:    fmt.Sprintf("Leaving it here. If the timing changes for %s, just reply and I will send the details.", company),
 		},
 	}
+}
+
+func sequenceSubject(in WriteInput, company string) string {
+	lowerCompany := strings.ToLower(strings.TrimSpace(company))
+	value := strings.ToLower(strings.TrimSpace(in.Signal.Value))
+	switch strings.ToUpper(strings.TrimSpace(in.Signal.Code)) {
+	case "HIRING_ROLE":
+		return "the engineering hire at " + lowerCompany
+	case "AI_BUILT_APP", "TECH_STACK":
+		if value != "" && len([]rune(value)) <= 28 {
+			return "built with " + value + " at " + lowerCompany
+		}
+		return "your stack at " + lowerCompany
+	case "NO_SCHEMA_MARKUP":
+		return "schema gap on " + lowerCompany
+	case "INCUMBENT_AGENCY":
+		return "delivery capacity for " + lowerCompany
+	default:
+		return "question for " + lowerCompany
+	}
+}
+
+func truncateSubject(s string) string {
+	r := []rune(s)
+	if len(r) <= 70 {
+		return s
+	}
+	return strings.TrimSpace(string(r[:67])) + "…"
 }
 
 const replySystem = `You draft a reply in a cold-email thread. Plain text, no links,

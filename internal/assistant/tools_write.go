@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/oc-products/barney/internal/agent"
 	"github.com/oc-products/barney/internal/domain"
+	"github.com/oc-products/barney/internal/service"
 	"github.com/oc-products/barney/internal/store"
 )
 
@@ -38,8 +41,9 @@ func (a *Agent) registerWriteTools() {
 		},
 		Tool{
 			Name:        "update_project",
-			Description: "Update the active project's display name and/or description.",
+			Description: "Update a project's display name and/or description; defaults to the active project.",
 			Schema: object(map[string]any{
+				"project_id":  map[string]any{"type": "string", "description": "optional project id, defaults to active project"},
 				"name":        map[string]any{"type": "string"},
 				"description": map[string]any{"type": "string"},
 			}),
@@ -47,7 +51,7 @@ func (a *Agent) registerWriteTools() {
 		},
 		Tool{
 			Name:        "set_offers",
-			Description: "Replace the offer list. Each offer needs name, angle, signal, proof and cta; toggle run state with 'on'.",
+			Description: "Replace the offer list. Each offer needs name, angle, signal, proof and cta; offers default to on unless 'on': false is set.",
 			Schema: object(map[string]any{
 				"offers": arraySchema(map[string]any{
 					"id":     map[string]any{"type": "string"},
@@ -92,10 +96,13 @@ func (a *Agent) registerWriteTools() {
 		},
 		Tool{
 			Name:        "draft_sequence",
-			Description: "Ask the writer for a three-step sequence for an offer and return it as text. Writes nothing.",
+			Description: "Ask the writer for a three-step sequence for an offer, optionally grounded in a company and prospect, and return it as text. Writes nothing.",
 			Schema: object(map[string]any{
-				"offer":  map[string]any{"type": "string", "description": "offer id or name"},
-				"signal": map[string]any{"type": "string", "description": "signal code to hook on"},
+				"offer":       map[string]any{"type": "string", "description": "offer id or name"},
+				"signal":      map[string]any{"type": "string", "description": "signal code or 'CODE — detail'; defaults to the offer's signal"},
+				"company_id":  map[string]any{"type": "string", "description": "optional company id for grounded copy"},
+				"domain":      map[string]any{"type": "string", "description": "optional company domain instead of company_id"},
+				"prospect_id": map[string]any{"type": "string", "description": "optional prospect id for grounded copy"},
 			}, "offer"),
 			ReadOnly: true,
 			Run:      a.toolDraftSequence,
@@ -113,6 +120,9 @@ func (a *Agent) registerWriteTools() {
 				"timezone":            map[string]any{"type": "string"},
 				"postal_address":      map[string]any{"type": "string"},
 				"optout":              map[string]any{"type": "string"},
+				"catch_all":           map[string]any{"type": "boolean"},
+				"stop_on_reply":       map[string]any{"type": "boolean"},
+				"send_window":         map[string]any{"type": "string"},
 			}),
 			Run: a.toolSetSending,
 		},
@@ -231,6 +241,7 @@ func (a *Agent) toolSetProduct(ctx context.Context, tc ToolContext, input json.R
 
 func (a *Agent) toolUpdateProject(ctx context.Context, tc ToolContext, input json.RawMessage) (ToolResult, error) {
 	var in struct {
+		ProjectID   string  `json:"project_id"`
 		Name        *string `json:"name"`
 		Description *string `json:"description"`
 	}
@@ -241,6 +252,25 @@ func (a *Agent) toolUpdateProject(ctx context.Context, tc ToolContext, input jso
 		return ToolResult{}, fmt.Errorf("name or description required")
 	}
 	project, err := a.Store.ActiveProject(ctx)
+	if strings.TrimSpace(in.ProjectID) != "" {
+		id := strings.TrimSpace(in.ProjectID)
+		projects, listErr := a.Store.ListProjects(ctx)
+		if listErr != nil {
+			return ToolResult{}, listErr
+		}
+		found := false
+		for _, p := range projects {
+			if p.ID == id {
+				project, found = p, true
+				break
+			}
+		}
+		if found {
+			err = nil
+		} else {
+			err = fmt.Errorf("project not found")
+		}
+	}
 	if err != nil {
 		return ToolResult{}, err
 	}
@@ -278,28 +308,116 @@ func (a *Agent) toolUpdateProject(ctx context.Context, tc ToolContext, input jso
 
 func (a *Agent) toolSetOffers(ctx context.Context, tc ToolContext, input json.RawMessage) (ToolResult, error) {
 	var in struct {
-		Offers []store.Offer `json:"offers"`
+		Offers []offerInput `json:"offers"`
 	}
 	if err := json.Unmarshal(input, &in); err != nil {
 		return ToolResult{}, fmt.Errorf("invalid offers: %w", err)
+	}
+	offers, err := normalizeOffers(offerInputsToOffers(in.Offers))
+	if err != nil {
+		return ToolResult{}, err
 	}
 	before, _ := a.Store.SettingsRaw(ctx, "offers")
 	undoID, err := a.Store.RecordUndo(ctx, tc.MessageID, "offers", "offers", json.RawMessage(before))
 	if err != nil {
 		return ToolResult{}, err
 	}
-	if err := a.Svc.SetOffers(ctx, in.Offers); err != nil {
+	if err := a.Svc.SetOffers(ctx, offers); err != nil {
 		return ToolResult{}, err
 	}
-	names := make([]string, 0, len(in.Offers))
-	for _, o := range in.Offers {
+	names := make([]string, 0, len(offers))
+	for _, o := range offers {
 		names = append(names, o.Name)
 	}
 	return ToolResult{
-		Content: fmt.Sprintf("Saved %d offers: %s", len(in.Offers), strings.Join(names, ", ")),
-		Chips:   []string{fmt.Sprintf("%d offers", len(in.Offers))},
+		Content: fmt.Sprintf("Saved %d offers: %s", len(offers), strings.Join(names, ", ")),
+		Chips:   []string{fmt.Sprintf("%d offers", len(offers))},
 		UndoID:  undoID,
 	}, nil
+}
+
+type offerInput struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	On     *bool  `json:"on"`
+	Angle  string `json:"angle"`
+	Signal string `json:"signal"`
+	Proof  string `json:"proof"`
+	CTA    string `json:"cta"`
+}
+
+func offerInputsToOffers(in []offerInput) []store.Offer {
+	out := make([]store.Offer, 0, len(in))
+	for _, o := range in {
+		on := true
+		if o.On != nil {
+			on = *o.On
+		}
+		out = append(out, store.Offer{
+			ID: o.ID, Name: o.Name, On: on, Angle: o.Angle,
+			Signal: o.Signal, Proof: o.Proof, CTA: o.CTA,
+		})
+	}
+	return out
+}
+
+func normalizeOffers(offers []store.Offer) ([]store.Offer, error) {
+	if len(offers) == 0 {
+		return nil, fmt.Errorf("at least one offer is required")
+	}
+	validCodes := map[string]bool{}
+	for _, code := range service.SignalCodes {
+		validCodes[strings.ToUpper(code)] = true
+	}
+	seenNames := map[string]bool{}
+	seenSignals := map[string]bool{}
+	out := make([]store.Offer, 0, len(offers))
+	for i, o := range offers {
+		o.ID = strings.TrimSpace(o.ID)
+		o.Name = strings.TrimSpace(o.Name)
+		o.Angle = strings.TrimSpace(o.Angle)
+		o.Signal = strings.TrimSpace(o.Signal)
+		o.Proof = strings.TrimSpace(o.Proof)
+		o.CTA = strings.TrimSpace(o.CTA)
+		required := []struct{ name, value string }{
+			{"name", o.Name}, {"angle", o.Angle}, {"signal", o.Signal},
+			{"proof", o.Proof}, {"cta", o.CTA},
+		}
+		for _, field := range required {
+			if field.value == "" {
+				return nil, fmt.Errorf("offer %d: %s is required", i+1, field.name)
+			}
+		}
+		if len(strings.Fields(o.Name)) > 6 {
+			return nil, fmt.Errorf("offer %d: name must be 6 words or fewer", i+1)
+		}
+		if len(o.Angle) > 220 {
+			return nil, fmt.Errorf("offer %d: angle must be one short sentence (max 220 chars)", i+1)
+		}
+		code, detail, _ := strings.Cut(o.Signal, "—")
+		code = strings.ToUpper(strings.TrimSpace(code))
+		detail = strings.TrimSpace(detail)
+		if !validCodes[code] {
+			return nil, fmt.Errorf("offer %d: signal must start with a valid signal code (%s)", i+1, strings.Join(service.SignalCodes, ", "))
+		}
+		if detail == "" {
+			return nil, fmt.Errorf("offer %d: signal needs a specific detail after the code (CODE — detail)", i+1)
+		}
+		o.Signal = code + " — " + detail
+		if seenNames[strings.ToLower(o.Name)] {
+			return nil, fmt.Errorf("offer %d: duplicate name %q", i+1, o.Name)
+		}
+		seenNames[strings.ToLower(o.Name)] = true
+		if seenSignals[strings.ToLower(o.Signal)] {
+			return nil, fmt.Errorf("offer %d: duplicate signal %q", i+1, o.Signal)
+		}
+		seenSignals[strings.ToLower(o.Signal)] = true
+		if o.ID == "" {
+			o.ID = fmt.Sprintf("of%d", i+1)
+		}
+		out = append(out, o)
+	}
+	return out, nil
 }
 
 func (a *Agent) toolCreateSequence(ctx context.Context, tc ToolContext, input json.RawMessage) (ToolResult, error) {
@@ -349,8 +467,11 @@ func (a *Agent) toolUpdateSequence(ctx context.Context, tc ToolContext, input js
 
 func (a *Agent) toolDraftSequence(ctx context.Context, _ ToolContext, input json.RawMessage) (ToolResult, error) {
 	var in struct {
-		Offer  string `json:"offer"`
-		Signal string `json:"signal"`
+		Offer      string `json:"offer"`
+		Signal     string `json:"signal"`
+		CompanyID  string `json:"company_id"`
+		Domain     string `json:"domain"`
+		ProspectID string `json:"prospect_id"`
 	}
 	if err := json.Unmarshal(input, &in); err != nil {
 		return ToolResult{}, err
@@ -369,13 +490,50 @@ func (a *Agent) toolDraftSequence(ctx context.Context, _ ToolContext, input json
 	if offer.ID == "" {
 		return ToolResult{}, fmt.Errorf("no offers yet — create one first")
 	}
-	signal := store.Observation{Code: "HIRING_ROLE"}
-	if in.Signal != "" {
-		signal.Code = strings.ToUpper(in.Signal)
+	signal := service.SignalFromOffer(offer)
+	var company store.Company
+	if strings.TrimSpace(in.CompanyID) != "" {
+		if c, err := a.Store.CompanyByID(ctx, strings.TrimSpace(in.CompanyID)); err == nil {
+			company = c
+		}
+	} else if strings.TrimSpace(in.Domain) != "" {
+		if d, ok := domain.NormalizeDomain(in.Domain); ok {
+			if c, err := a.Store.CompanyByDomain(ctx, d); err == nil {
+				company = c
+			}
+		}
 	}
-	steps := a.Svc.DraftSteps(ctx, offer, signal)
+	if strings.TrimSpace(in.Signal) != "" {
+		signal = observationFromString(in.Signal)
+	} else if company.ID != "" {
+		obs, _ := a.Store.Observations(ctx, company.ID)
+		if best, ok := agent.BestSignal(obs, a.now()); ok {
+			signal = best
+		}
+	}
+	var prospect store.Prospect
+	if strings.TrimSpace(in.ProspectID) != "" {
+		if p, err := a.Store.ProspectByID(ctx, strings.TrimSpace(in.ProspectID)); err == nil {
+			prospect = p
+		}
+	}
+	steps := a.Svc.DraftStepsFor(ctx, agent.WriteInput{
+		Company: company, Prospect: prospect, Offer: offer, Signal: signal,
+	})
 	raw, _ := json.Marshal(steps)
 	return ToolResult{Content: string(raw), Chips: []string{"sequence drafted"}}, nil
+}
+
+func (a *Agent) now() time.Time {
+	if a.Now != nil {
+		return a.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func observationFromString(raw string) store.Observation {
+	code, value, _ := strings.Cut(raw, "—")
+	return store.Observation{Code: strings.ToUpper(strings.TrimSpace(code)), Value: strings.TrimSpace(value)}
 }
 
 func (a *Agent) toolSetSending(ctx context.Context, tc ToolContext, input json.RawMessage) (ToolResult, error) {
@@ -411,6 +569,15 @@ func (a *Agent) toolSetSending(ctx context.Context, tc ToolContext, input json.R
 	}
 	if v, ok := patch["optout"].(string); ok {
 		sending.OptOut = v
+	}
+	if v, ok := patch["catch_all"].(bool); ok {
+		sending.CatchAll = v
+	}
+	if v, ok := patch["stop_on_reply"].(bool); ok {
+		sending.StopOnReply = v
+	}
+	if v, ok := patch["send_window"].(string); ok {
+		sending.SendWindow = v
 	}
 	undoID, _ := a.Store.RecordUndo(ctx, tc.MessageID, "sending", "sending", before)
 	if err := a.Svc.SetSending(ctx, sending); err != nil {
