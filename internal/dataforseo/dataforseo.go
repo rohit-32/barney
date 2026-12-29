@@ -33,8 +33,7 @@ type Client struct {
 // New builds a client; a missing login or password returns nil so callers can
 // treat the provider as unconfigured.
 func New(login, password string, maxCost float64) *Client {
-	login = strings.TrimSpace(login)
-	password = strings.TrimSpace(password)
+	login, password = NormalizeCredentials(login, password)
 	if login == "" || password == "" {
 		return nil
 	}

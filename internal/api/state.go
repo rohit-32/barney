@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/oc-products/barney/internal/assistant"
+	"github.com/oc-products/barney/internal/dataforseo"
 	"github.com/oc-products/barney/internal/mail"
 	"github.com/oc-products/barney/internal/store"
 )
@@ -480,7 +481,15 @@ func (s *Server) integrations(ctx context.Context) []uiIntegration {
 		// A paired secret is only "set" when both halves exist.
 		paired := TwoFieldSecrets[i.Name]
 		if paired != "" {
-			set = set && (secrets[paired] || s.env(paired) != "")
+			if i.Name == "DATAFORSEO_LOGIN" {
+				l, p := dataforseo.NormalizeCredentials(
+					s.Store.EnvOrSecret(ctx, "DATAFORSEO_LOGIN"),
+					s.Store.EnvOrSecret(ctx, "DATAFORSEO_PASSWORD"),
+				)
+				set = l != "" && p != ""
+			} else {
+				set = set && (secrets[paired] || s.env(paired) != "")
+			}
 		}
 		out = append(out, uiIntegration{
 			Name: i.Name, Label: i.Label, Set: set, Test: test, Used: i.Used,
@@ -496,12 +505,15 @@ func (s *Server) integrations(ctx context.Context) []uiIntegration {
 func (s *Server) capabilities(ctx context.Context) uiCapabilities {
 	secrets := s.Store.SecretNames(ctx)
 	has := func(name, env string) bool { return secrets[name] || s.env(env) != "" }
+	dfLogin, dfPassword := dataforseo.NormalizeCredentials(
+		s.Store.EnvOrSecret(ctx, "DATAFORSEO_LOGIN"),
+		s.Store.EnvOrSecret(ctx, "DATAFORSEO_PASSWORD"),
+	)
 	caps := uiCapabilities{
-		Browser: firstNonEmpty(s.BrowserName, "http"),
-		Serper:  has("SERPER_API_KEY", "SERPER_API_KEY"),
-		Enrich:  has("ENRICH_API_KEY", "ENRICH_API_KEY"),
-		DataForSEO: has("DATAFORSEO_LOGIN", "DATAFORSEO_LOGIN") &&
-			has("DATAFORSEO_PASSWORD", "DATAFORSEO_PASSWORD"),
+		Browser:    firstNonEmpty(s.BrowserName, "http"),
+		Serper:     has("SERPER_API_KEY", "SERPER_API_KEY"),
+		Enrich:     has("ENRICH_API_KEY", "ENRICH_API_KEY"),
+		DataForSEO: dfLogin != "" && dfPassword != "",
 	}
 	// Report what actually booted, not what keys happen to exist: LLM_PROVIDER
 	// may deliberately point at CommandCode while Anthropic is also configured.

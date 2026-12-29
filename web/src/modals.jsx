@@ -302,7 +302,12 @@ function KeyModal({ modal, close }) {
   // from the secret name, because the API stores keys by secret.
   const submitKey = async () => {
     if (!value.trim()) return;
-    if (modal.pairField && !pair.trim()) { toast(`${modal.pairField} is required`); return; }
+    const combined = modal.name === "DATAFORSEO_LOGIN" && !pair.trim() && (() => {
+      const v = value.trim().replace(/^basic\s+/i, "");
+      if (v.includes(":")) return true;
+      try { return atob(v.replace(/\s+/g, "")).includes(":"); } catch { return false; }
+    })();
+    if (modal.pairField && !pair.trim() && !combined) { toast(`${modal.pairField} is required`); return; }
     setSaving(true);
     const saved = await act({ path: `/integrations/${modal.name}`, body: { value, pair } });
     if (!saved) { setSaving(false); return; }
@@ -366,9 +371,11 @@ function KeyModal({ modal, close }) {
   return (
     <Shell title={`Add ${modal.name}`} sub="Stored AES-GCM encrypted on this machine." onClose={close}
       actions={<Btn className="btn primary" onClick={submitKey} disabled={saving}>{needsModel ? "Save key" : "Save and test"}</Btn>}>
-      <Field label={modal.pairField ? "Login" : "API key"} type="text" value={value} onChange={(e) => setValue(e.target.value)} hint={needsModel ? "The key is tested, then you choose a model." : undefined} />
+      <Field label={modal.pairField ? "Login" : "API key"} type="text" value={value} onChange={(e) => setValue(e.target.value)}
+        hint={modal.name === "DATAFORSEO_LOGIN" ? "Login, login:password, or base64 of login:password." : (needsModel ? "The key is tested, then you choose a model." : undefined)} />
       {modal.pairField ? (
-        <Field label="Password" type="password" value={pair} onChange={(e) => setPair(e.target.value)} hint="Stored encrypted with the login." />
+        <Field label="Password" type="password" value={pair} onChange={(e) => setPair(e.target.value)}
+          hint="Leave blank if the login field already contains login:password or its base64." />
       ) : null}
       {needsModel ? <div className="hint">Using {inferredProvider || "this provider"}; models load after the key is saved.</div> : null}
     </Shell>

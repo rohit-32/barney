@@ -22,6 +22,7 @@ import (
 	"github.com/oc-products/barney/internal/agent"
 	"github.com/oc-products/barney/internal/assistant"
 	"github.com/oc-products/barney/internal/auth"
+	"github.com/oc-products/barney/internal/dataforseo"
 	"github.com/oc-products/barney/internal/domain"
 	"github.com/oc-products/barney/internal/enrich"
 	"github.com/oc-products/barney/internal/llm"
@@ -842,8 +843,15 @@ func (s *Server) handleSetIntegration(c *echo.Context) error {
 	}
 	ctx := c.Request().Context()
 	name := strings.ToUpper(c.Param("name"))
+	if name == "DATAFORSEO_LOGIN" {
+		login, password := dataforseo.NormalizeCredentials(req.Value, req.Pair)
+		if login == "" || password == "" {
+			return bad(c, http.StatusBadRequest, "DataForSEO needs login and password, or base64 of login:password")
+		}
+		req.Value, req.Pair = login, password
+	}
 	if pair := TwoFieldSecrets[name]; pair != "" {
-		if strings.TrimSpace(req.Pair) == "" {
+		if strings.TrimSpace(req.Value) == "" || strings.TrimSpace(req.Pair) == "" {
 			return bad(c, http.StatusBadRequest, pair+" is required with "+name)
 		}
 		if err := s.Store.PutSecret(ctx, pair, req.Pair); err != nil {
@@ -935,12 +943,13 @@ func (s *Server) testIntegration(ctx context.Context, name, key string) (string,
 		return fmt.Sprintf("ok, %.0f credits", balance), nil
 	case "DATAFORSEO_LOGIN":
 		password := s.Store.EnvOrSecret(ctx, "DATAFORSEO_PASSWORD")
-		if password == "" {
-			return "", fmt.Errorf("DATAFORSEO_PASSWORD is not set")
+		login, password := dataforseo.NormalizeCredentials(key, password)
+		if login == "" || password == "" {
+			return "", fmt.Errorf("DATAFORSEO_LOGIN/PASSWORD are not both set")
 		}
 		// user_data is free and only needs working credentials.
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.dataforseo.com/v3/appendix/user_data", nil)
-		req.SetBasicAuth(key, password)
+		req.SetBasicAuth(login, password)
 		res, err := s.HTTP.Do(req)
 		if err != nil {
 			return "", err
