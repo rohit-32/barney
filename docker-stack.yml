@@ -1,14 +1,16 @@
-# Deploy: cp .env.example .env, fill in the required values, then:
-#   set -a; . ./.env; set +a
-#   docker stack deploy -c docker-stack.yml barney
-# If the GHCR package is private: docker login ghcr.io, then add --with-registry-auth.
+# Dokploy Stack: point the app at this file, set the Environment variables
+# (BARNEY_ADMIN_USERNAME, BARNEY_ADMIN_PASSWORD, BARNEY_JWT_SECRET, optional
+# BARNEY_IMAGE_TAG) in Dokploy, then add a domain for service "barney" on
+# port 8181. Dokploy runs `docker stack deploy --with-registry-auth`.
+#
+# Plain Docker Swarm without Dokploy: add a Traefik reverse proxy/domain, or
+# uncomment `ports: ["8181:8181"]` below (Swarm publishes on all interfaces).
 services:
   barney:
     image: ghcr.io/rohit-32/barney:${BARNEY_IMAGE_TAG:-latest}
-    # Swarm routing mesh publishes on all interfaces; firewall 8181 or put a
-    # TLS reverse proxy in front.
-    ports:
-      - "8181:8181"
+    expose:
+      - "8181"
+    # ports: ["8181:8181"]  # bare Swarm only; not needed with Dokploy domains
     volumes:
       - barney-data:/data
     environment:
