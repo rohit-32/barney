@@ -66,6 +66,13 @@ func TestDiscoverNodeWithFakeSearch(t *testing.T) {
 	if len(search.queries) == 0 {
 		t.Fatal("no query reached the fake searcher")
 	}
+	var prog store.DiscoveryProgress
+	if err := st.GetSetting(ctx, store.DiscoverProgressKey, &prog); err != nil {
+		t.Fatalf("discovery progress not stored: %v", err)
+	}
+	if prog.Status != "done" || prog.Kept != 1 || prog.Total == 0 || prog.Step != prog.Total {
+		t.Fatalf("unexpected discovery progress: %+v", prog)
+	}
 }
 
 type fakeFailSearch struct{ calls int }
@@ -137,6 +144,13 @@ func TestDiscoverFailureRetriesJob(t *testing.T) {
 	_ = st.GetSetting(ctx, "last_discover", &lastDiscover)
 	if lastDiscover != "" {
 		t.Fatalf("last_discover set on total failure: %q", lastDiscover)
+	}
+	var prog store.DiscoveryProgress
+	if err := st.GetSetting(ctx, store.DiscoverProgressKey, &prog); err != nil {
+		t.Fatalf("discovery progress not stored: %v", err)
+	}
+	if prog.Status != "retrying" || !strings.Contains(prog.Message, "serper down") {
+		t.Fatalf("failed run should show retrying progress: %+v", prog)
 	}
 
 	// The job is now waiting out its backoff: the next run must not search

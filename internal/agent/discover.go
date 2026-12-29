@@ -17,11 +17,13 @@ func (a *Agent) discover(ctx context.Context, s *State) (*State, error) {
 	if len(icp.Industries) == 0 {
 		s.Reason = "ICP has no industries"
 		s.Result = s.Reason
+		a.saveDiscoverProgress(ctx, store.DiscoveryProgress{Status: "queued", Message: s.Reason})
 		a.noteOnce(ctx, "discovery", s.Reason)
 		return s, nil // keep the queued job for when setup is finished
 	}
 	if !searcherAvailable(a.Search) {
 		s.Reason = "discovery: no search provider configured"
+		a.saveDiscoverProgress(ctx, store.DiscoveryProgress{Status: "queued", Message: s.Reason})
 		a.noteOnce(ctx, "discovery", s.Reason)
 		return s, nil // keep the queued job for when a key is added
 	}
@@ -44,7 +46,11 @@ func (a *Agent) discover(ctx context.Context, s *State) (*State, error) {
 	kept, dropped := 0, 0
 	failedQueries := 0
 	var firstSearchErr error
-	for _, q := range queries {
+	progress := store.DiscoveryProgress{Status: "running", Total: len(queries)}
+	a.saveDiscoverProgress(ctx, progress)
+	for i, q := range queries {
+		progress.Step = i + 1
+		a.saveDiscoverProgress(ctx, progress)
 		results, err := a.Search.Search(ctx, q)
 		if err != nil {
 			failedQueries++
@@ -74,10 +80,14 @@ func (a *Agent) discover(ctx context.Context, s *State) (*State, error) {
 				kept++
 			}
 		}
+		progress.Kept, progress.Dropped = kept, dropped
+		a.saveDiscoverProgress(ctx, progress)
 	}
 	// Paid SERP signal: when DataForSEO is configured, add the top domains for
 	// the ICP's first industry query. Failures never block discovery.
 	if a.Ranks != nil && a.Ranks.Available() {
+		progress.Message = "Adding paid rank results"
+		a.saveDiscoverProgress(ctx, progress)
 		keyword := "best " + strings.ToLower(strings.TrimSpace(icp.Industries[0])) + " software"
 		if results, err := a.Ranks.OrganicSERP(ctx, keyword, "", ""); err == nil {
 			for _, r := range results {
@@ -106,16 +116,32 @@ func (a *Agent) discover(ctx context.Context, s *State) (*State, error) {
 		}
 	}
 	if runErr != nil {
+		progress.Status = "failed"
+		if a.Store.HasActiveJob(ctx, "discover", "") {
+			progress.Status = "retrying"
+		}
+		progress.Kept, progress.Dropped = kept, dropped
+		progress.Message = runErr.Error()
+		a.saveDiscoverProgress(ctx, progress)
 		s.Reason = runErr.Error()
 		s.Result = "discovery failed: " + runErr.Error()
 		a.logEvent(ctx, "discovery", "discovery failed: "+runErr.Error(), true)
 		return s, nil
 	}
 	a.Store.SetSetting(ctx, "last_discover", a.now().Format(store.TimeFormat))
+	progress.Status = "done"
+	progress.Kept, progress.Dropped = kept, dropped
+	progress.Message = fmt.Sprintf("%d kept, %d dropped", kept, dropped)
+	a.saveDiscoverProgress(ctx, progress)
 	a.Store.AddUsage(ctx, "serper", "", 0, 0, 0)
 	a.logEvent(ctx, "discovery", fmt.Sprintf("ICP search · %d companies kept · %d dropped", kept, dropped), false)
 	s.Result = fmt.Sprintf("%d kept, %d dropped", kept, dropped)
 	return s, nil
+}
+
+func (a *Agent) saveDiscoverProgress(ctx context.Context, p store.DiscoveryProgress) {
+	p.UpdatedAt = a.now().Format(store.TimeFormat)
+	_ = a.Store.SetSetting(ctx, store.DiscoverProgressKey, p)
 }
 
 func buildQueries(industries, geos []string, limit int) []string {

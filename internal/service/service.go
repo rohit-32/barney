@@ -359,6 +359,9 @@ func (s *Service) Discover(ctx context.Context) (store.Job, error) {
 	if err != nil {
 		return job, err
 	}
+	_ = s.Store.SetSetting(ctx, store.DiscoverProgressKey, store.DiscoveryProgress{
+		Status: "queued", Message: "Waiting for the worker", UpdatedAt: s.now().Format(store.TimeFormat),
+	})
 	s.Store.AddEvent(ctx, "discovery", "discovery queued", false)
 	if s.Trigger != nil {
 		go s.Trigger()

@@ -1,5 +1,20 @@
 package store
 
+// DiscoveryProgress is the live status of the current or last discovery run,
+// persisted as a setting so the dashboard can show progress while the worker
+// searches.
+type DiscoveryProgress struct {
+	Status    string `json:"status"`
+	Step      int    `json:"step"`
+	Total     int    `json:"total"`
+	Kept      int    `json:"kept"`
+	Dropped   int    `json:"dropped"`
+	Message   string `json:"message"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+const DiscoverProgressKey = "discover_progress"
+
 // Project is the single active workspace row.
 type Project struct {
 	ID          string `json:"id"`

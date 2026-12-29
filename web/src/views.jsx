@@ -2,6 +2,9 @@ import { Fragment, useState } from "react";
 import { Btn } from "./ui";
 import { useApp } from "./ctx";
 
+const DISCOVERY_ACTIVE = new Set(["queued", "running", "retrying"]);
+export const discoveryActive = (S) => DISCOVERY_ACTIVE.has(S?.discovery?.status);
+
 const splitList = (value) => (Array.isArray(value) ? value : String(value || "").split(","))
   .map((v) => String(v).trim()).filter(Boolean);
 const listText = (value) => (Array.isArray(value) ? value.join(", ") : (value || ""));
@@ -289,7 +292,7 @@ export function Setup() {
           <div className="stat"><div className="l">Approval</div><div className="v">On</div><div className="s">nothing sends itself</div></div>
         </div>
         <Btn className="btn primary" onClick={() => setView("today")}>Open Today</Btn>
-        <Btn className="btn ghost" onClick={() => act({ path: "/discover", message: "Discovery queued" })}>Run discovery now</Btn>
+        <Btn className="btn ghost" disabled={discoveryActive(S)} onClick={() => act({ path: "/discover", message: "Discovery queued" })}>{discoveryActive(S) ? "Discovery in progress" : "Run discovery now"}</Btn>
       </div>
     </div>
   );
@@ -299,6 +302,8 @@ export function Setup() {
 
 export function Leads() {
   const { S, act, openModal, toast } = useApp();
+  const disc = S.discovery || {};
+  const busy = discoveryActive(S);
   const [expanded, setExpanded] = useState(null);
   const [confirming, setConfirming] = useState(null);
   const high = S.companies.filter((c) => c.score >= 75).length;
@@ -336,9 +341,23 @@ export function Leads() {
         </div>
         <div className="rowline" style={{ gap: ".4rem" }}>
           <Btn className="btn sm" onClick={() => openModal({ type: "import" })}>Import domains</Btn>
-          <Btn className="btn sm primary" onClick={() => act({ path: "/discover", message: "Discovery queued — the worker will report what it kept" })}>Run discovery</Btn>
+          <Btn className="btn sm primary" disabled={busy} onClick={() => act({ path: "/discover", message: "Discovery queued — the worker will report what it kept" })}>{busy ? "Discovery in progress" : "Run discovery"}</Btn>
         </div>
       </div>
+
+      {busy ? (
+        <div className="banner" role="status" style={{ marginBottom: ".8rem" }}>
+          <b>{disc.status === "queued" ? "Discovery queued" : disc.status === "retrying" ? "Discovery retrying" : "Discovery running"}</b>
+          {disc.status === "running"
+            ? ` — query ${disc.step} of ${disc.total || "?"} · ${disc.kept || 0} kept · ${disc.dropped || 0} dropped`
+            : (disc.message ? ` — ${disc.message}` : "")}
+        </div>
+      ) : null}
+      {disc.status === "failed" && disc.message ? (
+        <div className="banner bad small" role="alert" style={{ marginBottom: ".8rem" }}>
+          <b>Discovery failed:</b> {disc.message}
+        </div>
+      ) : null}
 
       <div className="card">
         <table>

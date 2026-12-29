@@ -29,26 +29,27 @@ type uiState struct {
 	ICP       store.ICP   `json:"icp"`
 	// Product is the one-line "what we sell" brief the writer uses. Empty means
 	// every template repeats the signal instead of describing the work.
-	Product            string          `json:"product"`
-	AgentPrompt        string          `json:"agentPrompt"`
-	AgentPromptDefault string          `json:"agentPromptDefault"`
-	Offers             []store.Offer   `json:"offers"`
-	Companies          []uiCompany     `json:"companies"`
-	Excluded           []uiExcluded    `json:"excluded"`
-	Templates          []uiTemplate    `json:"templates"`
-	Outbox             []uiOutbox      `json:"outbox"`
-	Convos             []uiConvo       `json:"convos"`
-	Suppressed         []uiSuppressed  `json:"suppressed"`
-	Signals            []uiSignal      `json:"signals"`
-	Integrations       []uiIntegration `json:"integrations"`
-	Events             [][4]string     `json:"events"`
-	SentToday          int             `json:"sentToday"`
-	SentCap            int             `json:"sentCap"`
-	Replies            int             `json:"replies"`
-	NeedsYou           int             `json:"needsYou"`
-	Sending            store.Sending   `json:"sending"`
-	Capabilities       uiCapabilities  `json:"capabilities"`
-	Projects           []uiProjectRef  `json:"projects"`
+	Product            string                  `json:"product"`
+	AgentPrompt        string                  `json:"agentPrompt"`
+	AgentPromptDefault string                  `json:"agentPromptDefault"`
+	Offers             []store.Offer           `json:"offers"`
+	Companies          []uiCompany             `json:"companies"`
+	Excluded           []uiExcluded            `json:"excluded"`
+	Templates          []uiTemplate            `json:"templates"`
+	Outbox             []uiOutbox              `json:"outbox"`
+	Convos             []uiConvo               `json:"convos"`
+	Suppressed         []uiSuppressed          `json:"suppressed"`
+	Signals            []uiSignal              `json:"signals"`
+	Integrations       []uiIntegration         `json:"integrations"`
+	Events             [][4]string             `json:"events"`
+	SentToday          int                     `json:"sentToday"`
+	SentCap            int                     `json:"sentCap"`
+	Replies            int                     `json:"replies"`
+	NeedsYou           int                     `json:"needsYou"`
+	Sending            store.Sending           `json:"sending"`
+	Capabilities       uiCapabilities          `json:"capabilities"`
+	Discovery          store.DiscoveryProgress `json:"discovery"`
+	Projects           []uiProjectRef          `json:"projects"`
 }
 
 type uiProjectRef struct {
@@ -369,6 +370,7 @@ func (s *Server) buildState(ctx context.Context) (uiState, error) {
 	st.Signals = s.signals(ctx)
 	st.Integrations = s.integrations(ctx)
 	st.Capabilities = s.capabilities(ctx)
+	_ = s.Store.GetSetting(ctx, store.DiscoverProgressKey, &st.Discovery)
 	projects, _ := s.Store.ListProjects(ctx)
 	for _, p := range projects {
 		st.Projects = append(st.Projects, uiProjectRef{ID: p.ID, Name: p.Name, Domain: p.Domain, Description: p.Description, Active: p.Active})

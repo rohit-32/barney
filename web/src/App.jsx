@@ -3,7 +3,7 @@ import { Btn } from "./ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { AppCtx } from "./ctx";
-import { Inbox, Leads, Outbox, Sequences, Setup, Signals, Today } from "./views";
+import { Inbox, Leads, Outbox, Sequences, Setup, Signals, Today, discoveryActive } from "./views";
 import { Settings } from "./settings";
 import { ModalRoot } from "./modals";
 import Login from "./Login.jsx";
@@ -77,7 +77,7 @@ export default function App() {
     queryKey: ["state"],
     queryFn: api.getState,
     enabled: auth === "in",
-    refetchInterval: 15000,
+    refetchInterval: (query) => (query.state.data && discoveryActive(query.state.data) ? 3000 : 15000),
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     staleTime: 5000
@@ -146,6 +146,8 @@ export default function App() {
   const [title, crumb] = TITLES[view] || TITLES.today;
   const drafts = S.outbox.filter((o) => o.status === "draft").length;
   const need = S.needsYou;
+  const discover = S.discovery || {};
+  const discoverBusy = discoveryActive(S);
   const enrich = S.integrations.find((i) => i.name === "ENRICH_API_KEY") || {};
   const credits = (String(enrich.test || "").match(/([\d,.]+)\s*credits/) || [])[1] || "—";
 
@@ -215,6 +217,13 @@ export default function App() {
             <h1>{title}</h1>
             <span className="crumb">{crumb(S)}</span>
             <div className="grow" />
+            {discoverBusy ? (
+              <span className="tag acc" role="status" title={discover.message || ""}>
+                {discover.status === "running"
+                  ? `Discovery ${discover.step}/${discover.total || "?"}${discover.kept ? ` · ${discover.kept} kept` : ""}`
+                  : discover.status === "retrying" ? "Discovery retrying" : "Discovery queued"}
+              </span>
+            ) : null}
             <Btn className="btn sm" onClick={() => act({ method: "PUT", path: "/pause", body: { paused: !S.paused, reason: "operator" }, message: S.paused ? "Resumed" : "All work paused — nothing sends, nothing polls" })}>
               {S.paused ? "Resume" : "Pause all"}
             </Btn>
