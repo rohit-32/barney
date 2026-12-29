@@ -7,12 +7,23 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      deploy_only:
+        description: "Skip the image build and only trigger the Dokploy deployment"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: production-image
+  cancel-in-progress: false
+
 jobs:
   build:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.deploy_only) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -55,3 +66,47 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  deploy:
+    needs: build
+    if: >-
+      always() &&
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/main' || github.ref_type == 'tag') &&
+      (needs.build.result == 'success' || needs.build.result == 'skipped')
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Trigger Dokploy deployment
+        env:
+          DEPLOY_API_KEY: ${{ secrets.DEPLOY_API_KEY || vars.DEPLOY_API_KEY }}
+          DOKPLOY_STACK_APPLICATION_ID: ${{ vars.DOKPLOY_STACK_APPLICATION_ID }}
+          DOKPLOY_URL: ${{ vars.DOKPLOY_URL || 'https://d.tempmailmail.com' }}
+          DEPLOY_TITLE: ${{ github.event.head_commit.message || format('Deploy {0}', github.ref_name) }}
+        run: |
+          set -euo pipefail
+
+          : "${DEPLOY_API_KEY:?Set DEPLOY_API_KEY as a repository secret or variable}"
+          : "${DOKPLOY_STACK_APPLICATION_ID:?Set DOKPLOY_STACK_APPLICATION_ID as a repository variable}"
+
+          payload="$(
+            jq -n \
+              --arg composeId "$DOKPLOY_STACK_APPLICATION_ID" \
+              --arg title "$DEPLOY_TITLE" \
+              --arg description "$GITHUB_SHA" \
+              '{
+                composeId: $composeId,
+                title: $title,
+                description: $description
+              }'
+          )"
+
+          curl \
+            --fail-with-body \
+            --silent \
+            --show-error \
+            --request POST \
+            "${DOKPLOY_URL%/}/api/compose.deploy" \
+            --header "Content-Type: application/json" \
+            --header "x-api-key: $DEPLOY_API_KEY" \
+            --data "$payload"
