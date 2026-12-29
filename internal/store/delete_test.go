@@ -7,6 +7,67 @@ import (
 	"testing"
 )
 
+func TestDeleteTemplateCascades(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	bad, err := st.InsertTemplate(ctx, "Old Day-0", "Acme", []TemplateStep{{Subject: "quick one on ", Body: "Hi"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep, err := st.InsertTemplate(ctx, "Keep", "Acme", []TemplateStep{{Subject: "Hello", Body: "Hi"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	company, _, err := st.UpsertCompany(ctx, "acme.com", "Acme", "new")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prospect, _, err := st.UpsertProspect(ctx, Prospect{CompanyID: company.ID, Name: "Ada", Email: "ada@acme.com", EmailStatus: "verified", Status: "verified"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	campaignID, err := st.EnsureCampaign(ctx, bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.ExecContext(ctx, `INSERT INTO outbox(id, prospect_id, campaign_id, step, subject, body, status, created_at) VALUES('o1', ?, ?, 1, 's', 'b', 'draft', '2026-01-01')`, prospect.ID, campaignID); err != nil {
+		t.Fatal(err)
+	}
+	keepCampaign, err := st.EnsureCampaign(ctx, keep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.ExecContext(ctx, `INSERT INTO outbox(id, prospect_id, campaign_id, step, subject, body, status, created_at) VALUES('o2', ?, ?, 2, 's', 'b', 'draft', '2026-01-01')`, prospect.ID, keepCampaign); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteTemplate(ctx, bad); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GetTemplate(ctx, bad); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("deleted template still readable: %v", err)
+	}
+	var campaigns int
+	if err := st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM campaigns WHERE template_id = ?`, bad).Scan(&campaigns); err != nil {
+		t.Fatal(err)
+	}
+	if campaigns != 0 {
+		t.Fatalf("deleted template left %d campaigns", campaigns)
+	}
+	var orphanDrafts int
+	if err := st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM outbox WHERE prospect_id = ? AND campaign_id NOT IN (SELECT id FROM campaigns)`, prospect.ID).Scan(&orphanDrafts); err != nil {
+		t.Fatal(err)
+	}
+	if orphanDrafts != 0 {
+		t.Fatalf("deleted template left %d orphaned drafts", orphanDrafts)
+	}
+	if _, err := st.GetTemplate(ctx, keep); err != nil {
+		t.Fatalf("other template removed: %v", err)
+	}
+	if err := st.DeleteTemplate(ctx, bad); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("second delete = %v, want sql.ErrNoRows", err)
+	}
+}
+
 func TestDeleteCompanyCascades(t *testing.T) {
 	ctx := context.Background()
 	st := testStore(t)

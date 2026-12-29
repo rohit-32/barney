@@ -117,6 +117,32 @@ func (s *Store) UpdateTemplate(ctx context.Context, id, name, offer string, step
 	return nil
 }
 
+// DeleteTemplate removes a sequence together with its campaigns and drafts.
+func (s *Store) DeleteTemplate(ctx context.Context, id string) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM templates WHERE id = ?`, id)
+	if err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		_ = tx.Rollback()
+		return sql.ErrNoRows
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM outbox WHERE campaign_id IN (SELECT id FROM campaigns WHERE template_id = ?)`, id); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM campaigns WHERE template_id = ?`, id); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
 // TemplatesWithStats returns templates and their enrolment/reply numbers.
 func (s *Store) TemplatesWithStats(ctx context.Context) ([]Template, map[string]int, map[string]string, error) {
 	tpls, err := s.ListTemplates(ctx)

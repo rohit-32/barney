@@ -258,6 +258,35 @@ func TestEveryToolHasSchemaAndDescription(t *testing.T) {
 	}
 }
 
+func TestDeleteTemplatesTool(t *testing.T) {
+	ctx := context.Background()
+	a, st := testAssistant(t, nil)
+	bad, err := st.InsertTemplate(ctx, "Old Day-0", "Acme", []store.TemplateStep{{Subject: "quick one on ", Body: "Hi"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep, err := st.InsertTemplate(ctx, "Keep", "Acme", []store.TemplateStep{{Subject: "Hello", Body: "Hi"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.toolDeleteTemplates(ctx, ToolContext{}, json.RawMessage(`{"names":["old day-0"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Content, "Old Day-0") || !strings.Contains(res.Content, "1 templates") {
+		t.Fatalf("unexpected result: %q", res.Content)
+	}
+	if _, err := st.GetTemplate(ctx, bad); err == nil {
+		t.Fatal("Old Day-0 should be deleted")
+	}
+	if _, err := st.GetTemplate(ctx, keep); err != nil {
+		t.Fatalf("Keep must remain: %v", err)
+	}
+	if _, err := a.toolDeleteTemplates(ctx, ToolContext{}, json.RawMessage(`{}`)); err == nil {
+		t.Fatal("empty selector must fail")
+	}
+}
+
 func TestDeleteCompaniesTool(t *testing.T) {
 	ctx := context.Background()
 	a, st := testAssistant(t, nil)

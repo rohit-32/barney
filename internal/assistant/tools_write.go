@@ -126,6 +126,15 @@ func (a *Agent) registerWriteTools() {
 			Run: a.toolEnroll,
 		},
 		Tool{
+			Name:        "delete_templates",
+			Description: "Permanently remove sequence templates and their campaigns/drafts. Destructive: use only when the operator explicitly asks to delete or clear templates.",
+			Schema: object(map[string]any{
+				"template_ids": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+				"names":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+			}),
+			Run: a.toolDeleteTemplates,
+		},
+		Tool{
 			Name:        "delete_companies",
 			Description: "Permanently remove companies and their prospects, drafts, conversations and signals. Destructive: use only when the operator explicitly asks to delete or clear these leads/companies.",
 			Schema: object(map[string]any{
@@ -428,6 +437,74 @@ func (a *Agent) toolEnroll(ctx context.Context, _ ToolContext, input json.RawMes
 	return ToolResult{
 		Content: fmt.Sprintf("Enrolled %d companies; %d drafts created for approval.", len(in.CompanyIDs), result.Drafts),
 		Chips:   []string{fmt.Sprintf("%d drafts", result.Drafts)},
+	}, nil
+}
+
+func (a *Agent) toolDeleteTemplates(ctx context.Context, _ ToolContext, input json.RawMessage) (ToolResult, error) {
+	var in struct {
+		TemplateIDs []string `json:"template_ids"`
+		Names       []string `json:"names"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return ToolResult{}, err
+	}
+	if len(in.TemplateIDs) == 0 && len(in.Names) == 0 {
+		return ToolResult{}, fmt.Errorf("template_ids or names required")
+	}
+	seen := map[string]bool{}
+	var targets []store.Template
+	add := func(t store.Template) {
+		if t.ID == "" || seen[t.ID] {
+			return
+		}
+		seen[t.ID] = true
+		targets = append(targets, t)
+	}
+	var missing []string
+	for _, id := range in.TemplateIDs {
+		t, err := a.Store.GetTemplate(ctx, strings.TrimSpace(id))
+		if err != nil {
+			missing = append(missing, id)
+			continue
+		}
+		add(t)
+	}
+	if len(in.Names) > 0 {
+		all, err := a.Store.ListTemplates(ctx)
+		if err != nil {
+			return ToolResult{}, err
+		}
+		for _, raw := range in.Names {
+			name := strings.TrimSpace(raw)
+			found := false
+			for _, t := range all {
+				if strings.EqualFold(strings.TrimSpace(t.Name), name) {
+					add(t)
+					found = true
+				}
+			}
+			if !found {
+				missing = append(missing, raw)
+			}
+		}
+	}
+	if len(targets) == 0 {
+		return ToolResult{}, fmt.Errorf("no matching templates to delete")
+	}
+	deleted := make([]string, 0, len(targets))
+	for _, t := range targets {
+		if err := a.Store.DeleteTemplate(ctx, t.ID); err != nil {
+			return ToolResult{}, fmt.Errorf("delete template %s: %w", t.Name, err)
+		}
+		deleted = append(deleted, fmt.Sprintf("%s (%s)", t.Name, t.ID))
+	}
+	content := fmt.Sprintf("Deleted %d templates: %s", len(deleted), strings.Join(deleted, ", "))
+	if len(missing) > 0 {
+		content += fmt.Sprintf(". Not found: %s", strings.Join(missing, ", "))
+	}
+	return ToolResult{
+		Content: content,
+		Chips:   []string{fmt.Sprintf("%d templates deleted", len(deleted))},
 	}, nil
 }
 
