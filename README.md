@@ -49,6 +49,34 @@ Modes: `MODE=all` (default), `api`, `worker`. The registry lives in
 `data/barney.db`; extra projects live in `data/projects/<id>.db`. Switch
 projects from the sidebar dropdown; the heartbeat runs every project.
 
+## Docker
+
+The published image is `ghcr.io/rohit-32/barney:latest` (tags: `latest`,
+`main`, `vX.Y.Z`, and `sha-<short>`).
+
+Local Docker Compose:
+
+```bash
+cp .env.example .env   # set credentials and BARNEY_JWT_SECRET
+docker compose up -d --build
+```
+
+Docker Swarm stack (single node or managed Swarm):
+
+```bash
+cp .env.example .env   # set credentials and BARNEY_JWT_SECRET
+set -a; . ./.env; set +a
+docker stack deploy -c docker-stack.yml barney
+```
+
+If the GHCR package is private, run `docker login ghcr.io` first and add
+`--with-registry-auth` to `docker stack deploy`. Data lives in the
+`barney-data` volume. Swarm publishes port 8181 on all interfaces (the
+routing mesh ignores a loopback host IP), so firewall it or put a TLS reverse
+proxy in front. To upgrade, change
+`BARNEY_IMAGE_TAG` or redeploy; the service uses `stop-first` so SQLite never
+has two writers.
+
 ## Keys
 
 | Key | Unlocks |

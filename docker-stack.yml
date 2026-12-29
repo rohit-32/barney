@@ -1,0 +1,33 @@
+# Deploy: cp .env.example .env, fill in the required values, then:
+#   set -a; . ./.env; set +a
+#   docker stack deploy -c docker-stack.yml barney
+# If the GHCR package is private: docker login ghcr.io, then add --with-registry-auth.
+services:
+  barney:
+    image: ghcr.io/rohit-32/barney:${BARNEY_IMAGE_TAG:-latest}
+    # Swarm routing mesh publishes on all interfaces; firewall 8181 or put a
+    # TLS reverse proxy in front.
+    ports:
+      - "8181:8181"
+    volumes:
+      - barney-data:/data
+    environment:
+      BARNEY_DB: /data/barney.db
+      BIND_HOST: 0.0.0.0
+      PORT: 8181
+      MODE: all
+      BARNEY_ADMIN_USERNAME: ${BARNEY_ADMIN_USERNAME:?set BARNEY_ADMIN_USERNAME}
+      BARNEY_ADMIN_PASSWORD: ${BARNEY_ADMIN_PASSWORD:?set BARNEY_ADMIN_PASSWORD}
+      BARNEY_JWT_SECRET: ${BARNEY_JWT_SECRET:?set BARNEY_JWT_SECRET in .env}
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+        delay: 5s
+      update_config:
+        parallelism: 1
+        order: stop-first
+        delay: 10s
+
+volumes:
+  barney-data:

@@ -20,10 +20,12 @@ FROM debian:bookworm-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
       chromium ca-certificates fonts-liberation \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd -r -u 65532 -m barney
+    && useradd -r -u 65532 -m barney \
+    && mkdir -p /data && chown barney:barney /data
 WORKDIR /app
 COPY --from=build /out/barneyd /usr/local/bin/barneyd
 VOLUME ["/data"]
-ENV BARNEY_DB=/data/barney.db BIND_HOST=0.0.0.0 PORT=8181 MODE=all
+ENV BARNEY_DB=/data/barney.db BIND_HOST=0.0.0.0 PORT=8181 MODE=all HOME=/home/barney
 EXPOSE 8181
+USER barney
 ENTRYPOINT ["/usr/local/bin/barneyd"]

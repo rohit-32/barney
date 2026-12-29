@@ -1,10 +1,16 @@
-# One service by default: the binary embeds the dashboard and ships Chrome.
-# To keep the image small instead, delete the chromium package from the
-# Dockerfile and point BARNEY_CDP_URL at the sidecar below.
+# Local single-host deployment. For Docker Swarm use docker-stack.yml.
 services:
   barney:
     build: .
     ports: ["127.0.0.1:8181:8181"]
-    volumes: ["./data:/data"]
+    volumes: ["barney-data:/data"]
     env_file: [.env]
+    environment:
+      BARNEY_DB: /data/barney.db
+      BIND_HOST: 0.0.0.0
+      PORT: 8181
+      MODE: all
     restart: unless-stopped
+
+volumes:
+  barney-data:
