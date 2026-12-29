@@ -134,11 +134,13 @@ func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agen
 	g.POST("/setup/apply", s.handleApply)
 	g.POST("/setup/complete", s.handleComplete)
 	g.PUT("/product", s.handleProduct)
+	g.PUT("/agent-prompt", s.handleSetAgentPrompt)
 	g.PUT("/offers", s.handleSetOffers)
 	g.PUT("/sending", s.handleSetSending)
 	g.POST("/discover", s.handleDiscover)
 	g.POST("/companies/import", s.handleImport)
 	g.POST("/companies/:id/enrich", s.handleEnrichCompany)
+	g.DELETE("/companies/:id", s.handleDeleteCompany)
 	g.GET("/projects", s.handleListProjects)
 	g.POST("/projects", s.handleNewProject)
 	g.POST("/projects/:id/activate", s.handleActivateProject)
@@ -259,6 +261,21 @@ func (s *Server) handleProduct(c *echo.Context) error {
 	if err := s.Svc.SetProduct(c.Request().Context(), req.Text); err != nil {
 		return bad(c, http.StatusInternalServerError, err.Error())
 	}
+	return c.JSON(http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleSetAgentPrompt(c *echo.Context) error {
+	var req struct {
+		Text string `json:"text"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return bad(c, http.StatusBadRequest, "invalid json")
+	}
+	ctx := c.Request().Context()
+	if err := s.Store.SetSetting(ctx, assistant.AgentPromptKey, strings.TrimSpace(req.Text)); err != nil {
+		return bad(c, http.StatusInternalServerError, err.Error())
+	}
+	s.Store.AddEvent(ctx, "settings", "agent prompt updated", false)
 	return c.JSON(http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -406,6 +423,25 @@ func (s *Server) handleEnrichCompany(c *echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"ok": true, "found": found, "verified": verified})
 }
 
+func (s *Server) handleDeleteCompany(c *echo.Context) error {
+	ctx := c.Request().Context()
+	company, err := s.Store.CompanyByID(ctx, c.Param("id"))
+	if errors.Is(err, sql.ErrNoRows) {
+		return bad(c, http.StatusNotFound, "company not found")
+	}
+	if err != nil {
+		return bad(c, http.StatusInternalServerError, err.Error())
+	}
+	if err := s.Store.DeleteCompany(ctx, company.ID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return bad(c, http.StatusNotFound, "company not found")
+		}
+		return bad(c, http.StatusInternalServerError, err.Error())
+	}
+	s.Store.AddEvent(ctx, "leads", "company removed · "+company.Domain, false)
+	return c.JSON(http.StatusOK, map[string]any{"ok": true, "id": company.ID})
+}
+
 type projectRequest struct {
 	Name   string `json:"name"`
 	Domain string `json:"domain"`
@@ -540,6 +576,7 @@ func (s *Server) handleAddMailbox(c *echo.Context) error {
 		ID: id, Provider: provider, Email: email, DisplayName: req.DisplayName,
 		CredentialName: "mailbox:" + id, DailyCap: req.DailyCap,
 		SendWindow: req.SendWindow, Timezone: req.Timezone, Status: "ok",
+		DMARC: mail.CheckDMARC(ctx, domain.DomainOf(email)),
 	}
 	if provider != "mock" {
 		probe := mb
@@ -568,12 +605,20 @@ func (s *Server) handleTestMailbox(c *echo.Context) error {
 		return bad(c, http.StatusServiceUnavailable, "mail service unavailable")
 	}
 	if err := s.Mail.Test(ctx, mb); err != nil {
-		_ = s.Store.UpdateMailboxStatus(ctx, mb.ID, "bad")
+		_ = s.Store.UpdateMailboxCheck(ctx, mb.ID, "bad", mb.DMARC, err.Error())
+		s.Store.AddEvent(ctx, "mailbox", mb.Email+" · test failed: "+err.Error(), false)
 		return bad(c, http.StatusBadGateway, err.Error())
 	}
-	_ = s.Store.UpdateMailboxStatus(ctx, mb.ID, "ok")
-	s.Store.AddEvent(ctx, "mailbox", mb.Email+" · SMTP and IMAP login ok", false)
-	return c.JSON(http.StatusOK, map[string]any{"ok": true, "test": "smtp ok · imap ok"})
+	dmarc := mail.CheckDMARC(ctx, domain.DomainOf(mb.Email))
+	_ = s.Store.UpdateMailboxCheck(ctx, mb.ID, "ok", dmarc, "")
+	text := mb.Email + " · SMTP and IMAP login ok"
+	if dmarc {
+		text += " · DMARC ok"
+	} else {
+		text += " · DMARC missing"
+	}
+	s.Store.AddEvent(ctx, "mailbox", text, false)
+	return c.JSON(http.StatusOK, map[string]any{"ok": true, "test": "smtp ok · imap ok", "dmarc": dmarc})
 }
 
 // --------------------------------------------------------------- templates

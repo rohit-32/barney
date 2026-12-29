@@ -180,7 +180,53 @@ func TestEveryToolHasSchemaAndDescription(t *testing.T) {
 	}
 }
 
-// The prompt must pin the active project so the model never asks which one.
+func TestDeleteCompaniesTool(t *testing.T) {
+	ctx := context.Background()
+	a, st := testAssistant(t, nil)
+	bad, _, err := st.UpsertCompany(ctx, "clutch.co", "Top Software Development Companies", "new")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep, _, err := st.UpsertCompany(ctx, "acme.com", "Acme", "new")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.toolDeleteCompanies(ctx, ToolContext{}, json.RawMessage(`{"domains":["https://clutch.co/"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Content, "clutch.co") || !strings.Contains(res.Content, "1 companies") {
+		t.Fatalf("unexpected result: %q", res.Content)
+	}
+	if _, err := st.CompanyByID(ctx, bad.ID); err == nil {
+		t.Fatal("clutch.co should be deleted")
+	}
+	if _, err := st.CompanyByID(ctx, keep.ID); err != nil {
+		t.Fatalf("acme.com must remain: %v", err)
+	}
+	if _, err := a.toolDeleteCompanies(ctx, ToolContext{}, json.RawMessage(`{}`)); err == nil {
+		t.Fatal("empty selector must fail")
+	}
+}
+
+func TestSystemPromptUsesCustomOverride(t *testing.T) {
+	ctx := context.Background()
+	a, st := testAssistant(t, nil)
+	if err := st.SetSetting(ctx, AgentPromptKey, "Custom operator rules."); err != nil {
+		t.Fatal(err)
+	}
+	prompt := a.systemPrompt(ctx, "today")
+	if !strings.HasPrefix(prompt, "Custom operator rules.") {
+		t.Fatalf("custom prompt not used:\n%s", prompt)
+	}
+	if strings.Contains(prompt, "You are Barney's setup assistant") {
+		t.Fatal("default base prompt must not be included when overridden")
+	}
+	if !strings.Contains(prompt, "Active project:") {
+		t.Fatal("live project context must still be appended")
+	}
+}
+
 func TestSystemPromptPinsTheActiveProject(t *testing.T) {
 	ctx := context.Background()
 	a, st := testAssistant(t, nil)

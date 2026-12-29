@@ -46,7 +46,7 @@ func (s *Store) InsertMailbox(ctx context.Context, m Mailbox) (Mailbox, error) {
 
 // ListMailboxes returns the senders in creation order.
 func (s *Store) ListMailboxes(ctx context.Context) ([]Mailbox, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, provider, email, display_name, credential_name, daily_cap, warmup_day, warmup_started, send_window, timezone, status, dmarc, created_at
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, provider, email, display_name, credential_name, daily_cap, warmup_day, warmup_started, send_window, timezone, status, dmarc, last_error, created_at
 		FROM mailboxes ORDER BY created_at`)
 	if err != nil {
 		return nil, err
@@ -65,7 +65,7 @@ func (s *Store) ListMailboxes(ctx context.Context) ([]Mailbox, error) {
 
 // MailboxByID loads one sender.
 func (s *Store) MailboxByID(ctx context.Context, id string) (Mailbox, error) {
-	row := s.DB.QueryRowContext(ctx, `SELECT id, provider, email, display_name, credential_name, daily_cap, warmup_day, warmup_started, send_window, timezone, status, dmarc, created_at
+	row := s.DB.QueryRowContext(ctx, `SELECT id, provider, email, display_name, credential_name, daily_cap, warmup_day, warmup_started, send_window, timezone, status, dmarc, last_error, created_at
 		FROM mailboxes WHERE id = ?`, id)
 	return scanMailbox(row)
 }
@@ -74,14 +74,15 @@ func scanMailbox(row rowScanner) (Mailbox, error) {
 	var m Mailbox
 	var dmarc int
 	err := row.Scan(&m.ID, &m.Provider, &m.Email, &m.DisplayName, &m.CredentialName, &m.DailyCap, &m.WarmupDay, &m.WarmupStarted,
-		&m.SendWindow, &m.Timezone, &m.Status, &dmarc, &m.CreatedAt)
+		&m.SendWindow, &m.Timezone, &m.Status, &dmarc, &m.LastError, &m.CreatedAt)
 	m.DMARC = dmarc == 1
 	return m, err
 }
 
-// UpdateMailboxStatus records the result of a connection test.
-func (s *Store) UpdateMailboxStatus(ctx context.Context, id, status string) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE mailboxes SET status = ? WHERE id = ?`, status, id)
+// UpdateMailboxCheck records the result of a connection/DMARC test.
+func (s *Store) UpdateMailboxCheck(ctx context.Context, id, status string, dmarc bool, lastError string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE mailboxes SET status = ?, dmarc = ?, last_error = ? WHERE id = ?`,
+		status, boolInt(dmarc), strings.TrimSpace(lastError), id)
 	return err
 }
 

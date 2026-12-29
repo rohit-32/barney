@@ -65,6 +65,7 @@ type Mailbox struct {
 	Timezone       string `json:"timezone"`
 	Status         string `json:"status"`
 	DMARC          bool   `json:"dmarc"`
+	LastError      string `json:"last_error,omitempty"`
 	CreatedAt      string `json:"created_at"`
 }
 

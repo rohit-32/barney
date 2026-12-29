@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/oc-products/barney/internal/domain"
 	"github.com/oc-products/barney/internal/store"
 )
 
@@ -106,6 +107,15 @@ func (a *Agent) registerWriteTools() {
 				"company_ids": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 			}, "template_id", "company_ids"),
 			Run: a.toolEnroll,
+		},
+		Tool{
+			Name:        "delete_companies",
+			Description: "Permanently remove companies and their prospects, drafts, conversations and signals. Destructive: use only when the operator explicitly asks to delete or clear these leads/companies.",
+			Schema: object(map[string]any{
+				"company_ids": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+				"domains":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+			}),
+			Run: a.toolDeleteCompanies,
 		},
 		Tool{
 			Name:        "set_signal",
@@ -324,6 +334,68 @@ func (a *Agent) toolEnroll(ctx context.Context, _ ToolContext, input json.RawMes
 	return ToolResult{
 		Content: fmt.Sprintf("Enrolled %d companies; %d drafts created for approval.", len(in.CompanyIDs), result.Drafts),
 		Chips:   []string{fmt.Sprintf("%d drafts", result.Drafts)},
+	}, nil
+}
+
+func (a *Agent) toolDeleteCompanies(ctx context.Context, _ ToolContext, input json.RawMessage) (ToolResult, error) {
+	var in struct {
+		CompanyIDs []string `json:"company_ids"`
+		Domains    []string `json:"domains"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return ToolResult{}, err
+	}
+	if len(in.CompanyIDs) == 0 && len(in.Domains) == 0 {
+		return ToolResult{}, fmt.Errorf("company_ids or domains required")
+	}
+	seen := map[string]bool{}
+	var targets []store.Company
+	add := func(c store.Company) {
+		if c.ID == "" || seen[c.ID] {
+			return
+		}
+		seen[c.ID] = true
+		targets = append(targets, c)
+	}
+	var missing []string
+	for _, id := range in.CompanyIDs {
+		c, err := a.Store.CompanyByID(ctx, strings.TrimSpace(id))
+		if err != nil {
+			missing = append(missing, id)
+			continue
+		}
+		add(c)
+	}
+	for _, raw := range in.Domains {
+		d, ok := domain.NormalizeDomain(raw)
+		if !ok {
+			missing = append(missing, raw)
+			continue
+		}
+		c, err := a.Store.CompanyByDomain(ctx, d)
+		if err != nil {
+			missing = append(missing, raw)
+			continue
+		}
+		add(c)
+	}
+	if len(targets) == 0 {
+		return ToolResult{}, fmt.Errorf("no matching companies to delete")
+	}
+	deleted := make([]string, 0, len(targets))
+	for _, c := range targets {
+		if err := a.Store.DeleteCompany(ctx, c.ID); err != nil {
+			return ToolResult{}, fmt.Errorf("delete %s: %w", c.Domain, err)
+		}
+		deleted = append(deleted, c.Domain)
+	}
+	content := fmt.Sprintf("Deleted %d companies: %s", len(deleted), strings.Join(deleted, ", "))
+	if len(missing) > 0 {
+		content += fmt.Sprintf(". Not found: %s", strings.Join(missing, ", "))
+	}
+	return ToolResult{
+		Content: content,
+		Chips:   []string{fmt.Sprintf("%d companies deleted", len(deleted))},
 	}, nil
 }
 

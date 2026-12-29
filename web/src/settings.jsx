@@ -18,6 +18,15 @@ export function Settings() {
   const [product, setProduct] = useState(S.product || "");
   const [rules, setRules] = useState({ ...S.sending });
   const [offers, setOffers] = useState((S.offers || []).map((o) => ({ ...o })));
+  const [prompt, setPrompt] = useState(S.agentPrompt || "");
+
+  const savePrompt = () => {
+    return act({ method: "PUT", path: "/agent-prompt", body: { text: prompt }, message: "Agent prompt saved" });
+  };
+  const resetPrompt = () => {
+    setPrompt(S.agentPromptDefault || "");
+    return act({ method: "PUT", path: "/agent-prompt", body: { text: "" }, message: "Agent prompt reset to default" });
+  };
 
   const saveProduct = () => {
     if (product.trim() === (S.product || "").trim()) return;
@@ -130,6 +139,21 @@ export function Settings() {
             {!S.product ? <div className="banner warn small" style={{ marginTop: ".5rem" }}>Empty - re-run site analysis or type it here.</div> : null}
           </div>
 
+          <h2 className="sec" style={{ marginTop: "1rem" }}>Agent prompt <span className="n">system instructions for chat</span></h2>
+          <div className="card pad">
+            <div className="field">
+              <label>Base system prompt</label>
+              <textarea rows={14} className="mono" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+              <span className="hint">
+                Project, ICP, offers, companies, and the current screen are appended automatically on every chat turn.
+              </span>
+            </div>
+            <div className="rowline" style={{ gap: ".5rem" }}>
+              <Btn className="btn sm primary" onClick={savePrompt}>Save prompt</Btn>
+              <Btn className="btn sm ghost" onClick={resetPrompt}>Reset to default</Btn>
+            </div>
+          </div>
+
           <h2 className="sec" style={{ marginTop: "1rem" }}>Mailboxes <span className="n">{S.mailboxes.length} · warmup running</span></h2>
           <div className="card">
             <table>
@@ -137,11 +161,18 @@ export function Settings() {
               <tbody>
                 {S.mailboxes.length === 0 ? <tr><td colSpan="5"><div className="empty">No mailboxes yet.</div></td></tr> : S.mailboxes.map((m) => (
                   <tr key={m.id}>
-                    <td><b className="small">{m.email}</b><div className="tiny muted">{S.project.domain || "no domain"} · {m.dmarc ? "DMARC ok" : "DMARC missing"}</div></td>
+                    <td>
+                      <b className="small">{m.email}</b>
+                      <div className="tiny muted">{m.email.split("@")[1] || S.project.domain || "no domain"} · {m.dmarc ? "DMARC ok" : "DMARC missing"} · {m.status === "bad" ? "connection failed" : "connection ok"}</div>
+                      {m.error ? <div className="tiny" style={{ color: "var(--danger)" }}>{m.error}</div> : null}
+                    </td>
                     <td className="small">{m.provider}</td>
                     <td><div className="small">day {m.warmupDay} of 14</div><div className="progress" style={{ width: 90, marginTop: ".25rem" }}><span style={{ width: `${Math.round(m.warmupDay / 14 * 100)}%`, background: "var(--accent)" }} /></div></td>
                     <td className="small">{m.allowance} / {m.cap}</td>
-                    <td style={{ textAlign: "right" }}><Btn className="btn sm" onClick={() => act({ path: `/mailboxes/${m.id}/test`, message: "SMTP login ok · IMAP login ok (no message sent)" })}>Test</Btn></td>
+                    <td style={{ textAlign: "right" }}><Btn className="btn sm" onClick={() => act({
+                      path: `/mailboxes/${m.id}/test`,
+                      onSuccess: (d) => toast(d.dmarc ? "All checks ok · SMTP, IMAP, DMARC" : "SMTP and IMAP ok · DMARC missing")
+                    })}>Test</Btn></td>
                   </tr>
                 ))}
               </tbody>

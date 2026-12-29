@@ -103,7 +103,10 @@ export default function App() {
       if (vars.message) pushToast(vars.message);
       if (vars.onSuccess) vars.onSuccess(data);
     },
-    onError: (error) => pushToast(error.message)
+    onError: (error) => {
+      queryClient.invalidateQueries({ queryKey: ["state"] });
+      pushToast(error.message);
+    }
   });
 
   const act = (vars) => action.mutateAsync(vars).catch(() => null);

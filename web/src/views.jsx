@@ -250,9 +250,13 @@ export function Setup() {
               <div className="mk">✓</div>
               <div>
                 <div className="t">{m.email}</div>
-                <div className="d">{m.provider} · warmup day {m.warmupDay} · {m.allowance} of {m.cap} today · {m.dmarc ? "DMARC ok" : "no DMARC"}</div>
+                <div className="d">{m.provider} · warmup day {m.warmupDay} · {m.allowance} of {m.cap} today · {m.dmarc ? "DMARC ok" : "no DMARC"} · {m.status === "bad" ? "connection failed" : "connection ok"}</div>
+                {m.error ? <div className="d" style={{ color: "var(--danger)" }}>{m.error}</div> : null}
               </div>
-              <Btn className="btn sm act" onClick={() => act({ path: `/mailboxes/${m.id}/test`, message: "SMTP login ok · IMAP login ok (no message sent)" })}>Test</Btn>
+              <Btn className="btn sm act" onClick={() => act({
+                path: `/mailboxes/${m.id}/test`,
+                onSuccess: (d) => toast(d.dmarc ? "All checks ok · SMTP, IMAP, DMARC" : "SMTP and IMAP ok · DMARC missing")
+              })}>Test</Btn>
             </div>
           ))}
           <div className="check">
@@ -296,6 +300,7 @@ export function Setup() {
 export function Leads() {
   const { S, act, openModal, toast } = useApp();
   const [expanded, setExpanded] = useState(null);
+  const [confirming, setConfirming] = useState(null);
   const high = S.companies.filter((c) => c.score >= 75).length;
   const aiBuilt = S.companies.filter((c) => c.signals.some(([code, note]) => code === "AI_BUILT_APP" || /lovable|bolt|replit|v0/i.test(note))).length;
   const hiring = S.companies.filter((c) => c.signals.some(([code]) => code === "HIRING_ROLE")).length;
@@ -311,6 +316,12 @@ export function Leads() {
     if (!result) return;
     const contactWord = result.found === 1 ? "contact" : "contacts";
     toast(`Enrich: ${result.found} new ${contactWord} · ${result.verified} verified`);
+  };
+
+  const removeCompany = (c) => {
+    if (confirming !== c.id) { setConfirming(c.id); return; }
+    setConfirming(null);
+    return act({ method: "DELETE", path: `/companies/${c.id}`, message: `Deleted ${c.domain}` });
   };
 
   return (
@@ -345,7 +356,12 @@ export function Leads() {
                     <td><div className="chips">{c.signals.slice(0, 2).map(([code]) => <span className="tag" key={code}>{code.toLowerCase().replace(/_/g, " ")}</span>)}</div></td>
                     <td className="small">{c.prospects.length} · {c.prospects.filter((p) => p.status === "verified").length} verified</td>
                     <td><span className="score"><span>{c.score}</span><span className="bar"><span style={{ width: `${c.score}%` }} /></span></span></td>
-                    <td><Btn className="btn sm" onClick={(e) => { e.stopPropagation(); enrollOne(c.id); }}>Enroll</Btn></td>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      <Btn className="btn sm" onClick={(e) => { e.stopPropagation(); enrollOne(c.id); }}>Enroll</Btn>{" "}
+                      <Btn className="btn sm danger" onClick={(e) => { e.stopPropagation(); removeCompany(c); }}>
+                        {confirming === c.id ? "Confirm delete" : "Delete"}
+                      </Btn>
+                    </td>
                   </tr>
                   {open ? (
                     <tr className="lead-detail">
@@ -389,7 +405,15 @@ export function Leads() {
       <div className="card pad">
         {S.excluded.length === 0 ? <div className="empty">Nothing excluded.</div> : S.excluded.map((e) => (
           <div className="rowline spread small" style={{ padding: ".3rem 0" }} key={e.domain}>
-            <span>{e.name} <span className="muted">· {e.domain}</span></span><span className="tag">{e.reason}</span>
+            <span>{e.name} <span className="muted">· {e.domain}</span></span>
+            <span className="rowline" style={{ gap: ".4rem" }}>
+              <span className="tag">{e.reason}</span>
+              <Btn className="btn sm danger" onClick={() => {
+                if (confirming !== e.id) { setConfirming(e.id); return; }
+                setConfirming(null);
+                act({ method: "DELETE", path: `/companies/${e.id}`, message: `Deleted ${e.domain}` });
+              }}>{confirming === e.id ? "Confirm delete" : "Delete"}</Btn>
+            </span>
           </div>
         ))}
       </div>

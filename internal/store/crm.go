@@ -278,6 +278,45 @@ func (s *Store) CompanyByID(ctx context.Context, id string) (Company, error) {
 	return c, err
 }
 
+// DeleteCompany removes a company and every dependent row so it disappears
+// from the dashboard without leaving orphaned prospects, drafts or events.
+func (s *Store) DeleteCompany(ctx context.Context, id string) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM companies WHERE id = ?`, id)
+	if err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		_ = tx.Rollback()
+		return sql.ErrNoRows
+	}
+	statements := []struct {
+		query string
+		args  int
+	}{
+		{`DELETE FROM outbox WHERE prospect_id IN (SELECT id FROM prospects WHERE company_id = ?)`, 1},
+		{`DELETE FROM conversations WHERE company_id = ? OR prospect_id IN (SELECT id FROM prospects WHERE company_id = ?)`, 2},
+		{`DELETE FROM inbound_messages WHERE company_id = ? OR prospect_id IN (SELECT id FROM prospects WHERE company_id = ?)`, 2},
+		{`DELETE FROM prospects WHERE company_id = ?`, 1},
+		{`DELETE FROM observations WHERE company_id = ?`, 1},
+	}
+	for _, stmt := range statements {
+		args := []any{id}
+		if stmt.args == 2 {
+			args = append(args, id)
+		}
+		if _, err := tx.ExecContext(ctx, stmt.query, args...); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // UpdateCompanyProfile writes the profiler's findings and advances status.
 func (s *Store) UpdateCompanyProfile(ctx context.Context, id, name string, size int, geo, status string, score int) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE companies SET name = ?, size = ?, geo = ?, status = ?, score = ?, updated_at = ? WHERE id = ?`,

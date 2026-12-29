@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oc-products/barney/internal/assistant"
 	"github.com/oc-products/barney/internal/mail"
 	"github.com/oc-products/barney/internal/store"
 )
@@ -27,24 +28,26 @@ type uiState struct {
 	ICP       store.ICP   `json:"icp"`
 	// Product is the one-line "what we sell" brief the writer uses. Empty means
 	// every template repeats the signal instead of describing the work.
-	Product      string          `json:"product"`
-	Offers       []store.Offer   `json:"offers"`
-	Companies    []uiCompany     `json:"companies"`
-	Excluded     []uiExcluded    `json:"excluded"`
-	Templates    []uiTemplate    `json:"templates"`
-	Outbox       []uiOutbox      `json:"outbox"`
-	Convos       []uiConvo       `json:"convos"`
-	Suppressed   []uiSuppressed  `json:"suppressed"`
-	Signals      []uiSignal      `json:"signals"`
-	Integrations []uiIntegration `json:"integrations"`
-	Events       [][4]string     `json:"events"`
-	SentToday    int             `json:"sentToday"`
-	SentCap      int             `json:"sentCap"`
-	Replies      int             `json:"replies"`
-	NeedsYou     int             `json:"needsYou"`
-	Sending      store.Sending   `json:"sending"`
-	Capabilities uiCapabilities  `json:"capabilities"`
-	Projects     []uiProjectRef  `json:"projects"`
+	Product            string          `json:"product"`
+	AgentPrompt        string          `json:"agentPrompt"`
+	AgentPromptDefault string          `json:"agentPromptDefault"`
+	Offers             []store.Offer   `json:"offers"`
+	Companies          []uiCompany     `json:"companies"`
+	Excluded           []uiExcluded    `json:"excluded"`
+	Templates          []uiTemplate    `json:"templates"`
+	Outbox             []uiOutbox      `json:"outbox"`
+	Convos             []uiConvo       `json:"convos"`
+	Suppressed         []uiSuppressed  `json:"suppressed"`
+	Signals            []uiSignal      `json:"signals"`
+	Integrations       []uiIntegration `json:"integrations"`
+	Events             [][4]string     `json:"events"`
+	SentToday          int             `json:"sentToday"`
+	SentCap            int             `json:"sentCap"`
+	Replies            int             `json:"replies"`
+	NeedsYou           int             `json:"needsYou"`
+	Sending            store.Sending   `json:"sending"`
+	Capabilities       uiCapabilities  `json:"capabilities"`
+	Projects           []uiProjectRef  `json:"projects"`
 }
 
 type uiProjectRef struct {
@@ -83,6 +86,7 @@ type uiMailbox struct {
 	Cap        int    `json:"cap"`
 	Status     string `json:"status"`
 	DMARC      bool   `json:"dmarc"`
+	Error      string `json:"error,omitempty"`
 	Display    string `json:"display,omitempty"`
 	Credential string `json:"-"`
 }
@@ -107,6 +111,7 @@ type uiProspect struct {
 }
 
 type uiExcluded struct {
+	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Domain string `json:"domain"`
 	Reason string `json:"reason"`
@@ -217,6 +222,11 @@ func (s *Server) buildState(ctx context.Context) (uiState, error) {
 	if offers == nil {
 		offers = []store.Offer{}
 	}
+	agentPrompt := assistant.DefaultSystemPrompt
+	var customPrompt string
+	if err := s.Store.GetSetting(ctx, assistant.AgentPromptKey, &customPrompt); err == nil && strings.TrimSpace(customPrompt) != "" {
+		agentPrompt = customPrompt
+	}
 	st := uiState{
 		View:      "today",
 		Onboarded: setup.Completed,
@@ -224,14 +234,16 @@ func (s *Server) buildState(ctx context.Context) (uiState, error) {
 		// The checklist below asks "is each step done", not "did the wizard
 		// finish": a site that was analysed and an ICP that holds industries are
 		// facts even while the wizard sits at step 2.
-		SiteSet: project.Domain != "",
-		ICPSet:  len(icp.Industries) > 0 && len(icp.Titles) > 0,
-		Paused:  sending.Paused,
-		Project: uiProject{Name: project.Name, Domain: project.Domain, Description: project.Description},
-		ICP:     icp,
-		Product: product,
-		Offers:  offers,
-		Sending: sending,
+		SiteSet:            project.Domain != "",
+		ICPSet:             len(icp.Industries) > 0 && len(icp.Titles) > 0,
+		Paused:             sending.Paused,
+		Project:            uiProject{Name: project.Name, Domain: project.Domain, Description: project.Description},
+		ICP:                icp,
+		Product:            product,
+		AgentPrompt:        agentPrompt,
+		AgentPromptDefault: assistant.DefaultSystemPrompt,
+		Offers:             offers,
+		Sending:            sending,
 	}
 	sentToday, sentCap := s.Store.DailySendCounts(ctx)
 	st.SentToday, st.SentCap = sentToday, sentCap
@@ -245,7 +257,7 @@ func (s *Server) buildState(ctx context.Context) (uiState, error) {
 		st.Mailboxes = append(st.Mailboxes, uiMailbox{
 			ID: mb.ID, Email: mb.Email, Provider: providerLabel(mb.Provider),
 			WarmupDay: day, Allowance: mail.Allowance(day, mb.DailyCap), Cap: mb.DailyCap,
-			Status: mb.Status, DMARC: mb.DMARC,
+			Status: mb.Status, DMARC: mb.DMARC, Error: mb.LastError,
 		})
 	}
 	if st.Mailboxes == nil {
@@ -275,7 +287,7 @@ func (s *Server) buildState(ctx context.Context) (uiState, error) {
 
 	excluded, _ := s.Store.ExcludedCompanies(ctx)
 	for _, c := range excluded {
-		st.Excluded = append(st.Excluded, uiExcluded{Name: c.Name, Domain: c.Domain, Reason: firstNonEmpty(c.Reason, "filtered")})
+		st.Excluded = append(st.Excluded, uiExcluded{ID: c.ID, Name: c.Name, Domain: c.Domain, Reason: firstNonEmpty(c.Reason, "filtered")})
 	}
 	if st.Excluded == nil {
 		st.Excluded = []uiExcluded{}

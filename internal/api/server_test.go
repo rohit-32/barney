@@ -49,6 +49,22 @@ func doRequest(h http.Handler, token, method, path, body string) *httptest.Respo
 	return rec
 }
 
+func TestDeleteCompanyEndpoint(t *testing.T) {
+	srv, h, token := testServer(t)
+	c, _, err := srv.Store.UpsertCompany(context.Background(), "clutch.co", "Top Software Development Companies", "new")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := doRequest(h, token, http.MethodDelete, "/api/v1/companies/"+c.ID, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete company = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doRequest(h, token, http.MethodDelete, "/api/v1/companies/"+c.ID, "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("second delete = %d, want 404", rec.Code)
+	}
+}
+
 func TestEmptyStateIsZeroed(t *testing.T) {
 	srv, _, _ := testServer(t)
 	st, err := srv.buildState(context.Background())

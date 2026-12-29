@@ -313,6 +313,30 @@ func (s *Store) migrateWorkspace(ctx context.Context) error {
 	if _, err := s.DB.ExecContext(ctx, string(raw)); err != nil {
 		return fmt.Errorf("store: workspace migrate: %w", err)
 	}
+	hasLastError := false
+	rows, err := s.DB.QueryContext(ctx, `PRAGMA table_info(mailboxes)`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var cid int
+		var name, colType string
+		var notNull, pk int
+		var dflt any
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == "last_error" {
+			hasLastError = true
+		}
+	}
+	rows.Close()
+	if !hasLastError {
+		if _, err := s.DB.ExecContext(ctx, `ALTER TABLE mailboxes ADD COLUMN last_error TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("store: add mailboxes.last_error: %w", err)
+		}
+	}
 	return nil
 }
 

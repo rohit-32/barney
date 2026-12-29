@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS mailboxes (
   timezone        TEXT NOT NULL DEFAULT 'UTC',
   status          TEXT NOT NULL DEFAULT 'ok',
   dmarc           INTEGER NOT NULL DEFAULT 0,
+  last_error      TEXT NOT NULL DEFAULT '',
   created_at      TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS mailboxes_email ON mailboxes(email);
