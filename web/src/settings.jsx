@@ -223,7 +223,11 @@ export function Settings() {
                   {S.capabilities?.model ? `chosen: ${S.capabilities.model_provider} · ${S.capabilities.model}` : "boot default; pick a model to pin it"}
                 </div>
               </div>
-              <Btn className="btn sm" onClick={() => openModal({ type: "key", name: { openai: "OPENAI_API_KEY", anthropic: "ANTHROPIC_API_KEY", commandcode: "COMMANDCODE_API_KEY" }[S.capabilities?.model_provider] || "COMMANDCODE_API_KEY" })}>
+              <Btn className="btn sm" onClick={() => {
+                const name = { openai: "OPENAI_API_KEY", anthropic: "ANTHROPIC_API_KEY", commandcode: "COMMANDCODE_API_KEY" }[S.capabilities?.model_provider] || "COMMANDCODE_API_KEY";
+                const saved = S.integrations.find((i) => i.name === name)?.set;
+                openModal({ type: "key", name, pickModel: saved });
+              }}>
                 Change model
               </Btn>
             </div>

@@ -290,13 +290,13 @@ function KeyModal({ modal, close }) {
   const { act, toast } = useApp();
   const [value, setValue] = useState("");
   const [pair, setPair] = useState("");
-  const [provider, setProvider] = useState("");
-  const [model, setModel] = useState("");
-  const [saving, setSaving] = useState(false);
-
   // Providers with a model catalogue get a picker; Serper and Enrich do not.
   const needsModel = modal.name === "ANTHROPIC_API_KEY" || modal.name === "OPENAI_API_KEY" || modal.name === "COMMANDCODE_API_KEY";
   const inferredProvider = { ANTHROPIC_API_KEY: "anthropic", OPENAI_API_KEY: "openai", COMMANDCODE_API_KEY: "commandcode" }[modal.name] || "";
+  // Changing a saved model jumps straight to the catalogue; adding a key starts on the key form.
+  const [provider, setProvider] = useState(modal.pickModel ? inferredProvider : "");
+  const [model, setModel] = useState("");
+  const [saving, setSaving] = useState(false);
 
   // Save the key first, then read the catalogue it unlocks. The provider comes
   // from the secret name, because the API stores keys by secret.
