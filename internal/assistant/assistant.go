@@ -79,9 +79,10 @@ type Reply struct {
 
 // ToolRun is the trace the UI renders as chips.
 type ToolRun struct {
-	Name    string `json:"name"`
-	Summary string `json:"summary"`
-	OK      bool   `json:"ok"`
+	Name    string         `json:"name"`
+	Summary string         `json:"summary"`
+	OK      bool           `json:"ok"`
+	Extra   map[string]any `json:"extra,omitempty"`
 }
 
 // New builds the assistant and registers its tools.
@@ -221,6 +222,7 @@ func (a *Agent) invoke(ctx context.Context, tc ToolContext, call llm.ToolCall) (
 		}
 		run.Summary = firstChip(result.Chips, tool.Name)
 		run.OK = true
+		run.Extra = result.Extra
 		return result, run
 	}
 	run.Summary = "unknown tool"

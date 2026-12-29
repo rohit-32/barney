@@ -64,10 +64,10 @@ func (a *Agent) poll(ctx context.Context, s *State) (*State, error) {
 				a.handleBounce(ctx, p, sending.BounceKill)
 			case "optout":
 				optouts++
-				a.handleOptOut(ctx, p, from)
+				a.handleOptOut(ctx, p, from, sending.StopOnReply)
 			default:
 				replies++
-				a.handleReply(ctx, p, in, offers, intent)
+				a.handleReply(ctx, p, in, offers, intent, sending.StopOnReply)
 			}
 		}
 		a.Store.SetLastPoll(ctx, mb.ID, now.Format(store.TimeFormat))
@@ -81,7 +81,7 @@ func (a *Agent) poll(ctx context.Context, s *State) (*State, error) {
 	return s, nil
 }
 
-func (a *Agent) handleReply(ctx context.Context, p store.Prospect, in store.Inbound, offers []store.Offer, intent string) {
+func (a *Agent) handleReply(ctx context.Context, p store.Prospect, in store.Inbound, offers []store.Offer, intent string, stopOnReply bool) {
 	if p.ID == "" {
 		a.logEvent(ctx, "reply", "unmatched reply from "+in.From, true)
 		return
@@ -90,9 +90,10 @@ func (a *Agent) handleReply(ctx context.Context, p store.Prospect, in store.Inbo
 	if err != nil {
 		return
 	}
-	if _, err := a.Store.CancelPendingSteps(ctx, p.CompanyID); err == nil {
-		_ = a.Store.SetConversationStatus(ctx, convID, "needs_you")
+	if stopOnReply {
+		_, _ = a.Store.CancelPendingSteps(ctx, p.CompanyID)
 	}
+	_ = a.Store.SetConversationStatus(ctx, convID, "needs_you")
 	_ = a.Store.MarkProspectStatus(ctx, p.ID, "replied")
 	if a.Store.HasReplyDraft(ctx, p.ID) {
 		a.logEvent(ctx, "reply", p.Name+" replied · "+intent+" · draft already waiting", true)
@@ -126,13 +127,15 @@ func (a *Agent) handleReply(ctx context.Context, p store.Prospect, in store.Inbo
 	}
 }
 
-func (a *Agent) handleOptOut(ctx context.Context, p store.Prospect, from string) {
+func (a *Agent) handleOptOut(ctx context.Context, p store.Prospect, from string, stopOnReply bool) {
 	_ = a.Store.AddSuppression(ctx, from, "email", "opt-out", "inbound")
 	if d := domain.DomainOf(from); d != "" {
 		_ = a.Store.AddSuppression(ctx, d, "domain", "opt-out", "inbound")
 	}
 	if p.ID != "" {
-		_, _ = a.Store.CancelPendingSteps(ctx, p.CompanyID)
+		if stopOnReply {
+			_, _ = a.Store.CancelPendingSteps(ctx, p.CompanyID)
+		}
 		if id := conversationID(ctx, a, p.ID); id != "" {
 			_ = a.Store.SetConversationStatus(ctx, id, "closed")
 		}

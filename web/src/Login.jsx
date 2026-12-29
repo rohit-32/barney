@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Btn } from "./ui";
 import { api } from "./api";
 
 export default function Login({ onSuccess }) {
@@ -40,7 +41,7 @@ export default function Login({ onSuccess }) {
           <label htmlFor="login-pass">Password</label>
           <div className="pw">
             <input id="login-pass" type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-            <button type="button" className="pw-eye" aria-label={showPassword ? "Hide password" : "Show password"}
+            <Btn type="button" className="pw-eye" aria-label={showPassword ? "Hide password" : "Show password"}
               aria-pressed={showPassword} onClick={() => setShowPassword((v) => !v)}>
               {showPassword ? (
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -53,13 +54,13 @@ export default function Login({ onSuccess }) {
                   <circle cx="12" cy="12" r="3" />
                 </svg>
               )}
-            </button>
+            </Btn>
           </div>
         </div>
         {error ? <div className="banner bad small" style={{ marginBottom: ".8rem" }}>{error}</div> : null}
-        <button className="btn primary" type="submit" disabled={busy || !username || !password}>
+        <Btn className="btn primary" type="submit" loading={busy} disabled={busy || !username || !password}>
           {busy ? "Signing in…" : "Sign in"}
-        </button>
+        </Btn>
       </form>
     </div>
   );

@@ -18,7 +18,7 @@ type chatRequest struct {
 
 func (s *Server) handleChat(c *echo.Context) error {
 	if s.Assistant == nil || !s.Assistant.Enabled() {
-		return bad(c, http.StatusServiceUnavailable, "chat needs a tool-capable model key (Anthropic or OpenAI) in Settings")
+		return bad(c, http.StatusServiceUnavailable, "chat needs a tool-capable model key (Anthropic, OpenAI or CommandCode) in Settings")
 	}
 	var req chatRequest
 	if err := c.Bind(&req); err != nil {

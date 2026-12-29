@@ -352,7 +352,12 @@ func (a *Agent) toolOpenMailboxForm(_ context.Context, _ ToolContext, input json
 	if in.Provider == "" {
 		in.Provider = "gmail"
 	}
-	extra := map[string]any{"modal": "mailbox", "prefill": in}
+	extra := map[string]any{
+		"modal": "mailbox",
+		"prefill": map[string]any{
+			"email": in.Email, "provider": in.Provider, "host": in.Host, "port": in.Port,
+		},
+	}
 	return ToolResult{
 		Content: "Opened the mailbox form. Ask the operator to paste the app password or OAuth token there; you must not ask for it in chat.",
 		Chips:   []string{"mailbox form"},

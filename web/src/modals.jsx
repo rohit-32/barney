@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Btn } from "./ui";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import { useApp } from "./ctx";
@@ -11,7 +12,7 @@ function Shell({ title, sub, children, onClose, actions }) {
         {sub ? <div className="sub">{sub}</div> : null}
         {children}
         <div className="actions">
-          <button className="btn" onClick={onClose}>Cancel</button>
+          <Btn className="btn" onClick={onClose}>Cancel</Btn>
           {actions}
         </div>
       </div>
@@ -37,10 +38,24 @@ function Field({ label, hint, ...props }) {
   );
 }
 
-function MailboxModal({ close }) {
+function MailboxModal({ modal, close }) {
   const { act } = useApp();
-  const [provider, setProvider] = useState("gmail");
-  const [form, setForm] = useState({ email: "", password: "", display_name: "", host: "", port: "", imap_host: "", imap_port: "", username: "", refresh_token: "", client_id: "", client_secret: "", tenant_id: "" });
+  const prefill = (modal && modal.prefill) || {};
+  const [provider, setProvider] = useState(prefill.provider || "gmail");
+  const [form, setForm] = useState({
+    email: prefill.email || "",
+    password: "",
+    display_name: "",
+    host: prefill.host || "",
+    port: prefill.port ? String(prefill.port) : "",
+    imap_host: "",
+    imap_port: "",
+    username: "",
+    refresh_token: "",
+    client_id: "",
+    client_secret: "",
+    tenant_id: ""
+  });
   const set = (key) => (e) => setForm((prev) => ({ ...prev, [key]: e.target.value }));
 
   const submit = async () => {
@@ -63,10 +78,10 @@ function MailboxModal({ close }) {
 
   return (
     <Shell title="Add a mailbox" sub="One mailbox sends and reads its own replies. Add as many as you like; each warms up separately." onClose={close}
-      actions={<button className="btn primary" onClick={submit}>Test and add</button>}>
+      actions={<Btn className="btn primary" onClick={submit}>Test and add</Btn>}>
       <div className="tabs">
         {[["gmail", "Gmail"], ["m365", "Microsoft 365"], ["smtp", "SMTP + IMAP"]].map(([id, label]) => (
-          <button key={id} className={provider === id ? "on" : ""} onClick={() => setProvider(id)}>{label}</button>
+          <Btn key={id} className={provider === id ? "on" : ""} onClick={() => setProvider(id)}>{label}</Btn>
         ))}
       </div>
 
@@ -134,7 +149,7 @@ function ImportModal({ close }) {
   };
   return (
     <Shell title="Import domains" sub="One per line, or paste a CSV column. Existing domains are skipped; new ones get profiled immediately." onClose={close}
-      actions={<button className="btn primary" onClick={submit}>Import domains</button>}>
+      actions={<Btn className="btn primary" onClick={submit}>Import domains</Btn>}>
       <div className="field"><label>Domains</label>
         <textarea style={{ minHeight: 120 }} value={text} onChange={(e) => setText(e.target.value)} placeholder={"acme.com\nnorthwindlabs.com\nledgerloop.de"} />
       </div>
@@ -162,7 +177,7 @@ function ProjectModal({ close }) {
   };
   return (
     <Shell title="Add a project" sub="A project is one site you sell. Its ICP, offers, sequences and mailboxes stay separate." onClose={close}
-      actions={<button className="btn primary" onClick={submit} disabled={busy}>{busy ? "Analysing…" : "Create and analyse"}</button>}>
+      actions={<Btn className="btn primary" onClick={submit} disabled={busy}>{busy ? "Analysing…" : "Create and analyse"}</Btn>}>
       <Field label="Project name" placeholder="Outworld Concepts" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
       <Field label="Site" placeholder="https://example.com" value={form.domain} onChange={(e) => setForm({ ...form, domain: e.target.value })} />
     </Shell>
@@ -202,10 +217,10 @@ function ProjectEditModal({ close }) {
   return (
     <Shell title="Edit project" sub="The name and description identify this workspace. ICP, offers and sequences stay in Settings." onClose={close}
       actions={<>
-        <button className="btn danger" style={{ marginRight: "auto" }} onClick={remove} disabled={busy || only}>
+        <Btn className="btn danger" style={{ marginRight: "auto" }} onClick={remove} disabled={busy || only}>
           {confirming ? "Delete this project?" : "Delete project"}
-        </button>
-        <button className="btn primary" onClick={save} disabled={busy || !form.name.trim()}>Save changes</button>
+        </Btn>
+        <Btn className="btn primary" onClick={save} disabled={busy || !form.name.trim()}>Save changes</Btn>
       </>}>
       <Field label="Project name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
       <div className="field">
@@ -229,7 +244,7 @@ function PreviewModal({ modal, close }) {
   const body = step.body.replace(/{{first_name}}/g, prospect.name.split(" ")[0]).replace(/{{company}}/g, company.name);
   return (
     <Shell title={`${tpl.name} · step ${modal.step + 1}`} sub={`Rendered for ${prospect.name}, ${company.name}. Merge tags resolved, footer appended.`} onClose={close}
-      actions={<button className="btn primary" onClick={close}>Close</button>}>
+      actions={<Btn className="btn primary" onClick={close}>Close</Btn>}>
       <div className="mail">
         <div className="h">To <b>{prospect.email || "no address yet"}</b><br />Subject <b>{step.subject}</b></div>
         <div className="body">{body}</div>
@@ -249,7 +264,7 @@ function EditDraftModal({ modal, close }) {
   };
   return (
     <Shell title="Edit draft" sub={`${modal.draft.company} · ${modal.draft.email}`} onClose={close}
-      actions={<button className="btn primary" onClick={submit}>Save draft</button>}>
+      actions={<Btn className="btn primary" onClick={submit}>Save draft</Btn>}>
       <Field label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
       <div className="field"><label>Body</label><textarea style={{ minHeight: 180 }} value={body} onChange={(e) => setBody(e.target.value)} /></div>
     </Shell>
@@ -265,7 +280,7 @@ function EditReplyModal({ modal, close }) {
   };
   return (
     <Shell title="Edit reply" sub={`${modal.convo.from} · ${modal.convo.company}`} onClose={close}
-      actions={<button className="btn primary" onClick={submit}>Save reply</button>}>
+      actions={<Btn className="btn primary" onClick={submit}>Save reply</Btn>}>
       <div className="field"><label>Reply</label><textarea style={{ minHeight: 200 }} value={body} onChange={(e) => setBody(e.target.value)} /></div>
     </Shell>
   );
@@ -287,8 +302,8 @@ function KeyModal({ modal, close }) {
   // from the secret name, because the API stores keys by secret.
   const submitKey = async () => {
     if (!value.trim()) return;
-    setSaving(true);
     if (modal.pairField && !pair.trim()) { toast(`${modal.pairField} is required`); return; }
+    setSaving(true);
     const saved = await act({ path: `/integrations/${modal.name}`, body: { value, pair } });
     if (!saved) { setSaving(false); return; }
     // Always prove the key with a real call. The models catalogue is public on
@@ -328,7 +343,7 @@ function KeyModal({ modal, close }) {
     return (
       <Shell title={`Choose a model`} sub={`${provider} answered. Pick the model the writer, replies and assistant will use.`}
         onClose={close}
-        actions={<button className="btn primary" onClick={chooseModel} disabled={saving || !model}>Use this model</button>}>
+        actions={<Btn className="btn primary" onClick={chooseModel} disabled={saving || !model}>Use this model</Btn>}>
         {catalogue.isLoading ? <div className="hint">Loading the catalogue…</div> : null}
         {catalogue.error ? <div className="banner bad small">{catalogue.error.message}</div> : null}
         {catalogue.data ? (
@@ -350,7 +365,7 @@ function KeyModal({ modal, close }) {
 
   return (
     <Shell title={`Add ${modal.name}`} sub="Stored AES-GCM encrypted on this machine." onClose={close}
-      actions={<button className="btn primary" onClick={submitKey} disabled={saving}>{needsModel ? "Save key" : "Save and test"}</button>}>
+      actions={<Btn className="btn primary" onClick={submitKey} disabled={saving}>{needsModel ? "Save key" : "Save and test"}</Btn>}>
       <Field label={modal.pairField ? "Login" : "API key"} type="text" value={value} onChange={(e) => setValue(e.target.value)} hint={needsModel ? "The key is tested, then you choose a model." : undefined} />
       {modal.pairField ? (
         <Field label="Password" type="password" value={pair} onChange={(e) => setPair(e.target.value)} hint="Stored encrypted with the login." />
@@ -384,9 +399,82 @@ function DeleteKeyModal({ modal, close }) {
     <Shell title={`Delete ${modal.name}?`}
       sub="The stored key is erased and every provider call that needs it stops until you add a new one. This cannot be undone."
       onClose={close}
-      actions={<button className="btn danger" onClick={remove} disabled={busy}>{busy ? "Deleting…" : "Delete key"}</button>}>
+      actions={<Btn className="btn danger" onClick={remove} disabled={busy}>{busy ? "Deleting…" : "Delete key"}</Btn>}>
       <div className="banner warn small">Runs that need this provider will be skipped, not failed silently.</div>
       {error ? <div className="banner bad small" style={{ marginTop: ".5rem" }}>{error}</div> : null}
+    </Shell>
+  );
+}
+
+function TemplateModal({ modal, close }) {
+  const { S, act, toast } = useApp();
+  const existing = (S.templates || []).find((t) => t.id === modal.tplId);
+  const baseSteps = existing ? existing.steps.map((st) => ({ ...st })) : [];
+  const initialSteps = modal.addStep && baseSteps.length < 3
+    ? [...baseSteps, { delay: "", delay_hours: 0, subject: "", body: "" }]
+    : baseSteps;
+  const [form, setForm] = useState({
+    name: existing ? existing.name : "",
+    offer: existing ? (existing.offer || "") : ((S.offers || [])[0]?.id || ""),
+    steps: initialSteps.length ? initialSteps : [{ delay: "", delay_hours: 0, subject: "", body: "" }]
+  });
+  const setStep = (i, key, value) => setForm((prev) => ({
+    ...prev,
+    steps: prev.steps.map((st, j) => (j === i ? { ...st, [key]: value } : st))
+  }));
+  const addStep = () => {
+    if (form.steps.length >= 3) { toast("A sequence is at most three steps"); return; }
+    setForm((prev) => ({ ...prev, steps: [...prev.steps, { delay: "", delay_hours: 0, subject: "", body: "" }] }));
+  };
+  const removeStep = (i) => setForm((prev) => ({ ...prev, steps: prev.steps.filter((_, j) => j !== i) }));
+
+  const save = async () => {
+    if (!form.name.trim()) { toast("A sequence name is required"); return; }
+    const steps = form.steps.map((st) => ({
+      subject: (st.subject || "").trim(),
+      body: (st.body || "").trim(),
+      delay: (st.delay || "").trim(),
+      delay_hours: Number(st.delay_hours) || 0
+    }));
+    if (!steps.length || steps.some((st) => !st.subject || !st.body)) {
+      toast("Every step needs a subject and a body");
+      return;
+    }
+    const path = existing ? `/templates/${existing.id}` : "/templates";
+    const method = existing ? "PATCH" : "POST";
+    const result = await act({
+      method,
+      path,
+      body: { name: form.name.trim(), offer: form.offer || "", steps },
+      message: existing ? "Sequence updated" : "Sequence created"
+    });
+    if (result) close();
+  };
+
+  return (
+    <Shell title={existing ? "Edit sequence" : "New sequence"} sub="Up to three steps. Delays default to 72-hour gaps between follow-ups." onClose={close}
+      actions={<Btn className="btn primary" onClick={save}>Save sequence</Btn>}>
+      <Field label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+      <div className="field">
+        <label>Offer</label>
+        <select value={form.offer} onChange={(e) => setForm({ ...form, offer: e.target.value })}>
+          <option value="">No offer</option>
+          {(S.offers || []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+        </select>
+      </div>
+      {form.steps.map((st, i) => (
+        <div className="card pad small" style={{ marginBottom: ".6rem" }} key={i}>
+          <div className="rowline spread" style={{ marginBottom: ".4rem" }}>
+            <b className="small">Step {i + 1}</b>
+            {form.steps.length > 1 ? <Btn className="btn sm ghost" onClick={() => removeStep(i)}>Remove</Btn> : null}
+          </div>
+          <Field label="Delay label" placeholder={i === 0 ? "Day 0" : "Day 3"} value={st.delay || ""} onChange={(e) => setStep(i, "delay", e.target.value)} />
+          <div className="field"><label>Subject</label><input value={st.subject || ""} onChange={(e) => setStep(i, "subject", e.target.value)} /></div>
+          <div className="field"><label>Body</label><textarea style={{ minHeight: 90 }} value={st.body || ""} onChange={(e) => setStep(i, "body", e.target.value)} /></div>
+          <div className="field"><label>Delay hours</label><input type="number" min="0" value={st.delay_hours || 0} onChange={(e) => setStep(i, "delay_hours", Number(e.target.value))} /></div>
+        </div>
+      ))}
+      <Btn className="btn sm" onClick={addStep} disabled={form.steps.length >= 3}>Add step</Btn>
     </Shell>
   );
 }
@@ -394,7 +482,8 @@ function DeleteKeyModal({ modal, close }) {
 export function ModalRoot({ modal, close }) {
   if (!modal) return null;
   switch (modal.type) {
-    case "mailbox": return <MailboxModal close={close} />;
+    case "mailbox": return <MailboxModal modal={modal} close={close} />;
+    case "template": return <TemplateModal modal={modal} close={close} />;
     case "import": return <ImportModal close={close} />;
     case "project": return <ProjectModal close={close} />;
     case "project-edit": return <ProjectEditModal close={close} />;

@@ -79,9 +79,9 @@ func TestDiscoverEnqueuesExactlyOnce(t *testing.T) {
 	}
 }
 
-// TestIntegrationChangeRefreshesProviders: saving/deleting a Serper/Enrich/
-// DataForSEO key must trigger the provider rebuild (so the change applies
-// without a restart); unrelated keys must not.
+// TestIntegrationChangeRefreshesProviders: saving/deleting a provider key must
+// trigger the provider rebuild (so the change applies without a restart). LLM
+// keys rebuild the live model too, so deleting one can disable chat immediately.
 func TestIntegrationChangeRefreshesProviders(t *testing.T) {
 	srv, h, token := testServer(t)
 	calls := 0
@@ -107,9 +107,18 @@ func TestIntegrationChangeRefreshesProviders(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("set openai key: %d %s", rec.Code, rec.Body.String())
 	}
-	if calls != 2 {
-		t.Fatalf("refresh calls = %d, want still 2 after unrelated key", calls)
+	if calls != 3 {
+		t.Fatalf("refresh calls = %d, want 3 after setting an LLM key", calls)
 	}
+
+	rec = doRequest(h, token, http.MethodDelete, "/api/v1/integrations/OPENAI_API_KEY", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete openai key: %d %s", rec.Code, rec.Body.String())
+	}
+	if calls != 4 {
+		t.Fatalf("refresh calls = %d, want 4 after deleting an LLM key", calls)
+	}
+
 }
 
 func TestHealthAndStateHTTP(t *testing.T) {
@@ -326,5 +335,54 @@ func TestDeleteIntegrationKey(t *testing.T) {
 	}
 	if !out.Env || !strings.Contains(out.Message, "environment") {
 		t.Fatalf("env key must be reported as still set: %+v", out)
+	}
+}
+
+func TestSetSendingHTTP(t *testing.T) {
+	srv, h, token := testServer(t)
+	ctx := context.Background()
+	_, _, _, current, _, _ := srv.Store.Settings(ctx)
+	current.Paused = true
+	current.PauseReason = "operator"
+	if err := srv.Store.SetSetting(ctx, "sending", current); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := doRequest(h, token, http.MethodPut, "/api/v1/sending",
+		`{"daily_sends":25,"per_company_per_day":3,"bounce_kill":7.5,"max_credits":40,"quiet_start":"21:00","quiet_end":"06:00","timezone":"UTC","postal_address":"1 Main St","optout":"Reply no","catch_all":true,"stop_on_reply":false}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put sending: %d %s", rec.Code, rec.Body.String())
+	}
+	_, _, _, saved, _, _ := srv.Store.Settings(ctx)
+	if saved.DailySends != 25 || saved.PerCompanyDay != 3 || saved.BounceKill != 7.5 || saved.MaxCredits != 40 {
+		t.Fatalf("limits not saved: %+v", saved)
+	}
+	if !saved.CatchAll || saved.StopOnReply || saved.PostalAddress != "1 Main St" || saved.OptOut != "Reply no" {
+		t.Fatalf("flags/copy not saved: %+v", saved)
+	}
+	if !saved.RequireApproval || !saved.Paused || saved.PauseReason != "operator" {
+		t.Fatalf("approval or pause state lost: %+v", saved)
+	}
+
+	rec = doRequest(h, token, http.MethodPut, "/api/v1/sending", `{"bounce_kill":101}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("out-of-range bounce kill must be 400, got %d", rec.Code)
+	}
+}
+
+func TestSetOffersHTTP(t *testing.T) {
+	srv, h, token := testServer(t)
+	rec := doRequest(h, token, http.MethodPut, "/api/v1/offers",
+		`{"offers":[{"id":"of1","name":"Capacity","on":true,"angle":"Fixed scope","signal":"HIRING_ROLE - engineering","proof":"shipped teams","cta":"15 minutes"}]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put offers: %d %s", rec.Code, rec.Body.String())
+	}
+	_, saved, _, _, _, _ := srv.Store.Settings(context.Background())
+	if len(saved) != 1 || saved[0].Name != "Capacity" || !saved[0].On || saved[0].Signal == "" {
+		t.Fatalf("offers not saved: %+v", saved)
+	}
+	rec = doRequest(h, token, http.MethodPut, "/api/v1/offers", `{"offers":[]}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("empty offers must be 400, got %d", rec.Code)
 	}
 }

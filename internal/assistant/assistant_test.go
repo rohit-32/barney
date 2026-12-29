@@ -227,3 +227,28 @@ func TestEnabledFollowsSwitchContents(t *testing.T) {
 		t.Fatal("a tool-capable model must enable chat without a restart")
 	}
 }
+
+// The mailbox form tool opens a form the UI can prefill; the prefill must
+// survive the tool trace as JSON with the lowercase keys the modal reads.
+func TestAskReturnsMailboxFormPrefill(t *testing.T) {
+	ctx := context.Background()
+	a, _ := testAssistant(t, []llm.Turn{
+		{Calls: []llm.ToolCall{{
+			ID:    "1",
+			Name:  "open_mailbox_form",
+			Input: json.RawMessage(`{"email":"me@acme.com","provider":"smtp","host":"smtp.acme.com","port":587}`),
+		}}},
+		{Text: "The mailbox form is open."},
+	})
+	reply, err := a.Ask(ctx, "add a mailbox", "settings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reply.ToolRuns) != 1 || reply.ToolRuns[0].Extra == nil {
+		t.Fatalf("tool run lost its extra: %+v", reply.ToolRuns)
+	}
+	raw, _ := json.Marshal(reply)
+	if !strings.Contains(string(raw), `"email":"me@acme.com"`) || !strings.Contains(string(raw), `"host":"smtp.acme.com"`) {
+		t.Fatalf("prefill did not serialize as expected: %s", raw)
+	}
+}

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/oc-products/barney/internal/mail"
 	"github.com/oc-products/barney/internal/store"
@@ -71,6 +72,9 @@ func (a *Agent) send(ctx context.Context, s *State) (*State, error) {
 			Subject: row.Subject,
 			Body:    row.Body,
 		}
+		if footer := complianceFooter(sending); footer != "" {
+			msg.Body = strings.TrimRight(row.Body, "\n") + "\n\n" + footer
+		}
 		if row.Step > 1 {
 			if thread := a.Store.LastSentThread(ctx, row.ProspectID); thread != "" {
 				msg.InReplyTo = thread
@@ -103,4 +107,20 @@ func (a *Agent) send(ctx context.Context, s *State) (*State, error) {
 		s.Reason = "send window or caps — " + summary
 	}
 	return s, nil
+}
+
+// complianceFooter renders the opt-out and postal lines appended to every cold
+// email. Empty lines are omitted; no footer is added when both are blank.
+func complianceFooter(sending store.Sending) string {
+	parts := make([]string, 0, 2)
+	if v := strings.TrimSpace(sending.OptOut); v != "" {
+		parts = append(parts, v)
+	}
+	if v := strings.TrimSpace(sending.PostalAddress); v != "" {
+		parts = append(parts, v)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "--\n" + strings.Join(parts, "\n")
 }

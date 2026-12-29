@@ -1,6 +1,6 @@
 
   :root {
-    color-scheme: light dark;
+    color-scheme: light;
     --bg: #f5f5f2;
     --surface: #ffffff;
     --text: #1c1c1a;
@@ -11,16 +11,9 @@
     --done: #1f7a4d;
     --warn: #a86b00;
     --danger: #b3261e;
-    --radius: 10px;
+    --radius: 0;
     --side: 246px;
     font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #141416; --surface: #1d1d21; --text: #ececea; --muted: #9b9b95; --border: #323238;
-      --accent: #6c94ff; --accent-soft: rgba(108,148,255,.14);
-      --done: #5bd39a; --warn: #f0b74e; --danger: #ff6b60;
-    }
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
@@ -89,6 +82,9 @@
   .btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); }
   .btn.sm { padding: .25rem .5rem; font-size: .75rem; }
   .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn[aria-busy="true"] { display: inline-flex; align-items: center; gap: .35rem; }
+  .spinner { display: inline-block; width: .75em; height: .75em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .6s linear infinite; flex: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
   .card.pad { padding: 1rem 1.1rem; }
   .grid { display: grid; gap: .8rem; }
@@ -328,3 +324,6 @@
 }
 .login-card .pw-eye:hover { color: var(--text); background: var(--accent-soft); }
 .login-card .pw-eye:focus-visible { outline: 2px solid var(--accent); }
+
+/* Square UI: no rounded corners anywhere, including chips, pills and bubbles. */
+*, *::before, *::after { border-radius: 0 !important; }

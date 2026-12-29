@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Btn } from "./ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { AppCtx } from "./ctx";
-import { Inbox, Leads, Outbox, Sequences, Settings, Setup, Signals, Today } from "./views";
+import { Inbox, Leads, Outbox, Sequences, Setup, Signals, Today } from "./views";
+import { Settings } from "./settings";
 import { ModalRoot } from "./modals";
 import Login from "./Login.jsx";
 import Chat from "./Chat.jsx";
@@ -132,7 +134,7 @@ export default function App() {
     return (
       <div className="empty" style={{ paddingTop: "30vh" }}>
         <div><b>API unavailable.</b> {stateQuery.error?.message}</div>
-        <button className="btn primary" style={{ marginTop: ".8rem" }} onClick={() => stateQuery.refetch()}>Retry</button>
+        <Btn className="btn primary" style={{ marginTop: ".8rem" }} onClick={() => stateQuery.refetch()}>Retry</Btn>
       </div>
     );
   }
@@ -169,25 +171,25 @@ export default function App() {
             <div className="pdom">{S.project.domain || "no site yet"}</div>
             {S.project.description ? <div className="pdesc">{S.project.description}</div> : null}
             <div className="pactions">
-              <button className="btn ghost sm" onClick={() => openModal({ type: "project-edit" })}>Edit</button>
-              <button className="btn ghost sm" onClick={() => openModal({ type: "project" })}>+ Add</button>
+              <Btn className="btn ghost sm" onClick={() => openModal({ type: "project-edit" })}>Edit</Btn>
+              <Btn className="btn ghost sm" onClick={() => openModal({ type: "project" })}>+ Add</Btn>
             </div>
           </div>
           <nav>
             <div className="grp">Workspace</div>
             {NAV.map(([id, label, icon]) => {
               return (
-                <button key={id} className={view === id ? "active" : ""} onClick={() => setView(id)}>
+                <Btn key={id} className={view === id ? "active" : ""} onClick={() => setView(id)}>
                   <span className="ico">{icon}</span>{label}
                   {id === "outbox" && drafts ? <span className="count hot">{drafts}</span> : null}
                   {id === "inbox" && need ? <span className="count hot">{need}</span> : null}
                   {id === "leads" ? <span className="count">{S.companies.length}</span> : null}
-                </button>
+                </Btn>
               );
             })}
             <div className="grp">Config</div>
-            <button className={view === "settings" ? "active" : ""} onClick={() => setView("settings")}><span className="ico">⚙</span>Settings</button>
-            <button className={view === "setup" ? "active" : ""} onClick={() => setView("setup")}><span className="ico">✦</span>Setup guide</button>
+            <Btn className={view === "settings" ? "active" : ""} onClick={() => setView("settings")}><span className="ico">⚙</span>Settings</Btn>
+            <Btn className={view === "setup" ? "active" : ""} onClick={() => setView("setup")}><span className="ico">✦</span>Setup guide</Btn>
           </nav>
           <div className="sidefoot">
             <div className="row"><span>Mailboxes</span><b>{S.mailboxes.length}</b></div>
@@ -200,7 +202,7 @@ export default function App() {
             <div className="row" style={{ marginTop: ".35rem" }}><span>Enrich credits</span><b>{credits}</b></div>
             <div className="row"><span>Today's sends</span><b>{S.sentToday} / {S.sentCap}</b></div>
             <div className="row" style={{ marginTop: ".4rem" }}>
-              <button className="btn ghost sm" style={{ padding: 0 }} onClick={signOut}>Log out</button>
+              <Btn className="btn ghost sm" style={{ padding: 0 }} onClick={signOut}>Log out</Btn>
             </div>
           </div>
         </aside>
@@ -210,10 +212,10 @@ export default function App() {
             <h1>{title}</h1>
             <span className="crumb">{crumb(S)}</span>
             <div className="grow" />
-            <button className="btn sm" onClick={() => act({ method: "PUT", path: "/pause", body: { paused: !S.paused, reason: "operator" }, message: S.paused ? "Resumed" : "All work paused — nothing sends, nothing polls" })}>
+            <Btn className="btn sm" onClick={() => act({ method: "PUT", path: "/pause", body: { paused: !S.paused, reason: "operator" }, message: S.paused ? "Resumed" : "All work paused — nothing sends, nothing polls" })}>
               {S.paused ? "Resume" : "Pause all"}
-            </button>
-            <button className="btn sm" onClick={() => setView("settings")}>Settings</button>
+            </Btn>
+            <Btn className="btn sm" onClick={() => setView("settings")}>Settings</Btn>
           </div>
           <div className="view">
             <View key={view === "setup" ? `setup-${S.setupStep}` : view} />

@@ -1,4 +1,5 @@
 import { Fragment, useState } from "react";
+import { Btn } from "./ui";
 import { useApp } from "./ctx";
 
 const splitList = (value) => (Array.isArray(value) ? value : String(value || "").split(","))
@@ -19,11 +20,11 @@ function Stepper({ step, done = [], onPick }) {
     <div className="steps">
       {names.map((name, i) => (
         <Fragment key={name}>
-          <button type="button" className={`st ${i === step ? "on" : ""} ${done[i] ? "done" : ""}`}
+          <Btn type="button" className={`st ${i === step ? "on" : ""} ${done[i] ? "done" : ""}`}
             onClick={() => onPick && onPick(i)} disabled={!onPick}
             aria-current={i === step ? "step" : undefined}>
             <span className="num">{done[i] ? "✓" : i + 1}</span>{name}
-          </button>
+          </Btn>
           {i < names.length - 1 ? <span className="bar" /> : null}
         </Fragment>
       ))}
@@ -73,9 +74,9 @@ export function Today() {
                 <div className="mk">{item.done ? "✓" : ""}</div>
                 <div><div className="t">{item.t}</div><div className="d">{item.d}</div></div>
                 {item.done ? null : (
-                  <button className="btn sm act" onClick={() => setView(item.go)}>
+                  <Btn className="btn sm act" onClick={() => setView(item.go)}>
                     {item.go === "settings" ? "Connect" : "Continue"}
-                  </button>
+                  </Btn>
                 )}
               </div>
             ))}
@@ -87,13 +88,13 @@ export function Today() {
               <div className="check" key={c.id}>
                 <div className="mk">↩</div>
                 <div><div className="t">{c.from} · {c.company}</div><div className="d">{c.intent} · reply drafted {c.when}</div></div>
-                <button className="btn sm act" onClick={() => setView("inbox")}>Review</button>
+                <Btn className="btn sm act" onClick={() => setView("inbox")}>Review</Btn>
               </div>
             ))}
             <div className="check">
               <div className="mk">✉</div>
               <div><div className="t">{drafts} drafts ready</div><div className="d">{S.outbox.filter((o) => o.status === "draft").length} across {running} sequences</div></div>
-              <button className="btn sm act" onClick={() => setView("outbox")}>Open outbox</button>
+              <Btn className="btn sm act" onClick={() => setView("outbox")}>Open outbox</Btn>
             </div>
           </div>
         </div>
@@ -107,7 +108,7 @@ export function Today() {
                 <div className="small muted">{t.enrolled} enrolled · {t.replyRate} reply rate · {t.steps.length} steps</div>
               </div>
             ))}
-            <div style={{ padding: ".6rem .85rem" }}><button className="btn sm" onClick={() => setView("sequences")}>Manage sequences</button></div>
+            <div style={{ padding: ".6rem .85rem" }}><Btn className="btn sm" onClick={() => setView("sequences")}>Manage sequences</Btn></div>
           </div>
 
           <h2 className="sec">Recent activity</h2>
@@ -184,7 +185,7 @@ export function Setup() {
           <p>Barney reads it, works out who buys this and what to say. You review everything before a single email exists.</p>
           <div className="inputrow">
             <input id="site-input" placeholder="yourdomain.com" value={domain} onChange={(e) => setDomain(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") analyse(); }} />
-            <button className="btn primary" onClick={analyse} disabled={analysing}>{analysing ? "Reading…" : "Analyse site"}</button>
+            <Btn className="btn primary" onClick={analyse} disabled={analysing}>{analysing ? "Reading…" : "Analyse site"}</Btn>
           </div>
           <div className="chips" style={{ marginTop: ".7rem" }}>
             <span className="tag">no account</span><span className="tag">stays on this machine</span><span className="tag">~20 seconds</span>
@@ -231,8 +232,8 @@ export function Setup() {
           ))}
         </div>
         <div className="rowline" style={{ marginTop: "1.2rem", gap: ".5rem" }}>
-          <button className="btn primary" onClick={apply}>Looks right — connect a mailbox</button>
-          <button className="btn ghost" onClick={() => setStep(Math.max(0, step - 1))}>Back</button>
+          <Btn className="btn primary" onClick={apply}>Looks right — connect a mailbox</Btn>
+          <Btn className="btn ghost" onClick={() => setStep(Math.max(0, step - 1))}>Back</Btn>
         </div>
       </div>
     );
@@ -251,21 +252,21 @@ export function Setup() {
                 <div className="t">{m.email}</div>
                 <div className="d">{m.provider} · warmup day {m.warmupDay} · {m.allowance} of {m.cap} today · {m.dmarc ? "DMARC ok" : "no DMARC"}</div>
               </div>
-              <button className="btn sm act" onClick={() => act({ path: `/mailboxes/${m.id}/test`, message: "SMTP login ok · IMAP login ok (no message sent)" })}>Test</button>
+              <Btn className="btn sm act" onClick={() => act({ path: `/mailboxes/${m.id}/test`, message: "SMTP login ok · IMAP login ok (no message sent)" })}>Test</Btn>
             </div>
           ))}
           <div className="check">
             <div className="mk">+</div>
             <div><div className="t">Add another mailbox</div><div className="d">Gmail app password, Microsoft 365 (OAuth), or any SMTP + IMAP.</div></div>
-            <button className="btn sm act" onClick={() => openModal({ type: "mailbox" })}>Add mailbox</button>
+            <Btn className="btn sm act" onClick={() => openModal({ type: "mailbox" })}>Add mailbox</Btn>
           </div>
         </div>
         <div className="banner" style={{ marginTop: ".9rem" }}>
           <b>Warmup is automatic.</b> Day 1 sends 5, then +3 a day up to the mailbox cap. Nothing else sends from a new address until it has a week of history.
         </div>
         <div className="rowline" style={{ marginTop: "1.2rem", gap: ".5rem" }}>
-          <button className="btn primary" onClick={() => act({ path: "/setup/complete", message: "Setup complete" })}>Finish setup</button>
-          <button className="btn ghost" onClick={() => setStep(Math.max(0, step - 1))}>Back</button>
+          <Btn className="btn primary" onClick={() => act({ path: "/setup/complete", message: "Setup complete" })}>Finish setup</Btn>
+          <Btn className="btn ghost" onClick={() => setStep(Math.max(0, step - 1))}>Back</Btn>
         </div>
       </div>
     );
@@ -283,8 +284,8 @@ export function Setup() {
           <div className="stat"><div className="l">First send</div><div className="v">Day 1</div><div className="s">5 emails</div></div>
           <div className="stat"><div className="l">Approval</div><div className="v">On</div><div className="s">nothing sends itself</div></div>
         </div>
-        <button className="btn primary" onClick={() => setView("today")}>Open Today</button>
-        <button className="btn ghost" onClick={() => act({ path: "/discover", message: "Discovery queued" })}>Run discovery now</button>
+        <Btn className="btn primary" onClick={() => setView("today")}>Open Today</Btn>
+        <Btn className="btn ghost" onClick={() => act({ path: "/discover", message: "Discovery queued" })}>Run discovery now</Btn>
       </div>
     </div>
   );
@@ -302,7 +303,14 @@ export function Leads() {
 
   const enrollOne = (id) => {
     if (!firstTemplate) { toast("Create a sequence first"); return; }
-    act({ path: "/campaigns/enroll", body: { template_id: firstTemplate.id, company_ids: [id] }, message: "Enrollment drafts created" });
+    return act({ path: "/campaigns/enroll", body: { template_id: firstTemplate.id, company_ids: [id] }, message: "Enrollment drafts created" });
+  };
+
+  const findMore = async (id) => {
+    const result = await act({ path: `/companies/${id}/enrich` });
+    if (!result) return;
+    const contactWord = result.found === 1 ? "contact" : "contacts";
+    toast(`Enrich: ${result.found} new ${contactWord} · ${result.verified} verified`);
   };
 
   return (
@@ -316,8 +324,8 @@ export function Leads() {
           <span className="chip">Excluded {S.excluded.length}</span>
         </div>
         <div className="rowline" style={{ gap: ".4rem" }}>
-          <button className="btn sm" onClick={() => openModal({ type: "import" })}>Import domains</button>
-          <button className="btn sm primary" onClick={() => act({ path: "/discover", message: "Discovery queued — the worker will report what it kept" })}>Run discovery</button>
+          <Btn className="btn sm" onClick={() => openModal({ type: "import" })}>Import domains</Btn>
+          <Btn className="btn sm primary" onClick={() => act({ path: "/discover", message: "Discovery queued — the worker will report what it kept" })}>Run discovery</Btn>
         </div>
       </div>
 
@@ -337,7 +345,7 @@ export function Leads() {
                     <td><div className="chips">{c.signals.slice(0, 2).map(([code]) => <span className="tag" key={code}>{code.toLowerCase().replace(/_/g, " ")}</span>)}</div></td>
                     <td className="small">{c.prospects.length} · {c.prospects.filter((p) => p.status === "verified").length} verified</td>
                     <td><span className="score"><span>{c.score}</span><span className="bar"><span style={{ width: `${c.score}%` }} /></span></span></td>
-                    <td><button className="btn sm" onClick={(e) => { e.stopPropagation(); enrollOne(c.id); }}>Enroll</button></td>
+                    <td><Btn className="btn sm" onClick={(e) => { e.stopPropagation(); enrollOne(c.id); }}>Enroll</Btn></td>
                   </tr>
                   {open ? (
                     <tr className="lead-detail">
@@ -359,8 +367,8 @@ export function Leads() {
                               </div>
                             ))}
                             <div className="rowline" style={{ marginTop: ".6rem", gap: ".4rem" }}>
-                              <button className="btn sm" onClick={() => toast("Enrich runs on the next heartbeat — no extra credits spent now")}>Find another</button>
-                              <button className="btn sm" onClick={() => act({ path: "/suppressions", body: { value: c.domain, kind: "domain", reason: "manual" }, message: `Suppressed ${c.domain} · pending steps cancelled` })}>Suppress domain</button>
+                              <Btn className="btn sm" onClick={() => findMore(c.id)}>Find another</Btn>
+                              <Btn className="btn sm" onClick={() => act({ path: "/suppressions", body: { value: c.domain, kind: "domain", reason: "manual" }, message: `Suppressed ${c.domain} · pending steps cancelled` })}>Suppress domain</Btn>
                             </div>
                           </div>
                         </div>
@@ -401,7 +409,7 @@ export function Sequences() {
     if (!tpl) { toast("Create a sequence first"); return; }
     const ids = S.companies.filter((c) => c.prospects.some((p) => p.status === "verified" || p.status === "risky")).map((c) => c.id);
     if (!ids.length) { toast("No verified prospects to enroll"); return; }
-    act({
+    return act({
       path: "/campaigns/enroll",
       body: { template_id: tpl.id, company_ids: ids },
       onSuccess: (data) => toast(`${ids.length} companies enrolled · ${data.drafts} drafts for approval`)
@@ -419,7 +427,7 @@ export function Sequences() {
           </div>
         ))}
         {S.templates.length === 0 ? <div className="empty">Finish setup to create sequences from your offers.</div> : null}
-        <button className="btn sm" onClick={() => toast("Template creation is not in v1")}>+ New template</button>
+        <Btn className="btn sm" onClick={() => openModal({ type: "template" })}>+ New template</Btn>
 
         <h2 className="sec">Enrolled</h2>
         <div className="card pad small">
@@ -453,13 +461,14 @@ export function Sequences() {
             <div className="rowline" style={{ marginTop: ".35rem", gap: ".5rem" }}>
               <span className="tiny muted">merge tags: {"{{first_name}}"} {"{{company}}"} · no links</span>
               <span style={{ flex: 1 }} />
-              <button className="btn sm ghost" onClick={() => openModal({ type: "preview", tplId: tpl.id, step: i })}>Preview rendered</button>
+              <Btn className="btn sm ghost" onClick={() => openModal({ type: "preview", tplId: tpl.id, step: i })}>Preview rendered</Btn>
             </div>
           </div>
         )) : null}
         <div className="rowline" style={{ gap: ".5rem" }}>
-          <button className="btn primary" onClick={enroll} disabled={!tpl || !enrollable}>Enroll {enrollable} companies (draft)</button>
-          <button className="btn sm" onClick={() => toast("Step editing is not in v1")}>Add step</button>
+          <Btn className="btn primary" onClick={enroll} disabled={!tpl || !enrollable}>Enroll {enrollable} companies (draft)</Btn>
+          <Btn className="btn sm" onClick={() => tpl && openModal({ type: "template", tplId: tpl.id })} disabled={!tpl}>Edit sequence</Btn>
+          <Btn className="btn sm" onClick={() => tpl && openModal({ type: "template", tplId: tpl.id, addStep: true })} disabled={!tpl || tpl.steps.length >= 3}>Add step</Btn>
           <span className="tiny muted">drafts land in the outbox for approval</span>
         </div>
       </div>
@@ -509,8 +518,8 @@ export function Outbox() {
             <input type="checkbox" checked={allSelected} onChange={toggleAll} />
             <span>{selected.size ? `${selected.size} selected` : "Select all"}</span>
             <span style={{ flex: 1 }} />
-            <button className="btn sm" onClick={bulkReject} disabled={!selected.size}>Reject</button>
-            <button className="btn sm primary" onClick={bulkApprove} disabled={!selected.size}>Approve {selected.size || ""}</button>
+            <Btn className="btn sm" onClick={bulkReject} disabled={!selected.size}>Reject</Btn>
+            <Btn className="btn sm primary" onClick={bulkApprove} disabled={!selected.size}>Approve {selected.size || ""}</Btn>
           </div>
           {drafts.length === 0 ? <div className="empty">Nothing awaiting approval.</div> : drafts.map((o) => (
             <div className={`ob ${selected.has(o.id) ? "sel" : ""}`} key={o.id} onClick={() => setPreviewId(o.id)} style={{ cursor: "pointer" }}>
@@ -543,8 +552,8 @@ export function Outbox() {
               <div className="rowline" style={{ marginTop: ".6rem", gap: ".4rem" }}>
                 <span className="tiny muted">hook used:</span><span className="tag acc">{cur.hook}</span>
                 <span style={{ flex: 1 }} />
-                <button className="btn sm" onClick={() => openModal({ type: "editDraft", draft: cur })}>Edit</button>
-                <button className="btn sm primary" onClick={() => act({ path: `/outbox/${cur.id}/approve`, message: "Approved — will send inside the window" })}>Approve</button>
+                <Btn className="btn sm" onClick={() => openModal({ type: "editDraft", draft: cur })}>Edit</Btn>
+                <Btn className="btn sm primary" onClick={() => act({ path: `/outbox/${cur.id}/approve`, message: "Approved — will send inside the window" })}>Approve</Btn>
               </div>
               <div className="tiny muted" style={{ marginTop: ".5rem" }}>
                 Rendered with {"{{first_name}}"} → {cur.to.split(" ")[0]}, {"{{company}}"} → {cur.company}. No links, no images.
@@ -614,13 +623,13 @@ export function Inbox() {
               </div>
             </div>
             <div className="rowline" style={{ marginTop: ".6rem", gap: ".4rem" }}>
-              <button className="btn sm primary" onClick={() => c.draft_id ? act({ path: `/outbox/${c.draft_id}/approve`, message: "Reply approved · sequence cancelled for the company" }) : null} disabled={!c.draft_id}>Approve &amp; send</button>
-              <button className="btn sm" onClick={() => openModal({ type: "editReply", convo: c })} disabled={!c.draft_id}>Edit</button>
+              <Btn className="btn sm primary" onClick={() => c.draft_id ? act({ path: `/outbox/${c.draft_id}/approve`, message: "Reply approved · sequence cancelled for the company" }) : null} disabled={!c.draft_id}>Approve &amp; send</Btn>
+              <Btn className="btn sm" onClick={() => openModal({ type: "editReply", convo: c })} disabled={!c.draft_id}>Edit</Btn>
               {c.snooze
-                ? <button className="btn sm" disabled>Snoozed to {c.snooze}</button>
-                : <button className="btn sm" onClick={() => act({ path: `/conversations/${c.id}/snooze`, body: { days: 90 }, message: "Snoozed 90 days — will resurface in Today" })}>Snooze 90 days</button>}
+                ? <Btn className="btn sm" disabled>Snoozed to {c.snooze}</Btn>
+                : <Btn className="btn sm" onClick={() => act({ path: `/conversations/${c.id}/snooze`, body: { days: 90 }, message: "Snoozed 90 days — will resurface in Today" })}>Snooze 90 days</Btn>}
               <span style={{ flex: 1 }} />
-              <button className="btn sm danger" onClick={() => act({ path: "/suppressions", body: { value: c.email, kind: "email", reason: "opt-out", conversation_id: c.id }, message: "Opt-out recorded · domain suppressed" })}>Opt-out</button>
+              <Btn className="btn sm danger" onClick={() => act({ path: "/suppressions", body: { value: c.email, kind: "email", reason: "opt-out", conversation_id: c.id }, message: "Opt-out recorded · domain suppressed" })}>Opt-out</Btn>
             </div>
             <div className="tiny muted" style={{ marginTop: ".5rem" }}>
               Opt-out cancels every pending step for {c.company.split(" ")[0]} and suppresses the domain.
@@ -647,7 +656,7 @@ function SignalTable({ rows, act }) {
               <td className="small">{s.cost === "free" ? "free" : s.cost}</td>
               <td className="small">{s.hits}</td>
               <td><span className={`tag ${s.status === "confirmed" ? "ok" : ""}`}>{s.status}</span></td>
-              <td><button className="btn sm" onClick={() => act({ method: "PATCH", path: `/signals/${s.code}`, body: { status: s.status === "confirmed" ? "proposed" : "confirmed" } })}>{s.status === "confirmed" ? "Unconfirm" : "Confirm"}</button></td>
+              <td><Btn className="btn sm" onClick={() => act({ method: "PATCH", path: `/signals/${s.code}`, body: { status: s.status === "confirmed" ? "proposed" : "confirmed" } })}>{s.status === "confirmed" ? "Unconfirm" : "Confirm"}</Btn></td>
             </tr>
           ))}
         </tbody>
@@ -680,127 +689,3 @@ export function Signals() {
   );
 }
 
-/* ============================ settings ============================ */
-
-export function Settings() {
-  const { S, act, openModal, toast } = useApp();
-  const [product, setProduct] = useState(S.product || "");
-  const saveProduct = () => {
-    if (product.trim() === (S.product || "").trim()) return;
-    act({ method: "PUT", path: "/product", body: { text: product }, message: "Product line saved" });
-  };
-
-  const testIntegration = (i) => {
-    if (!i.set) { openModal({ type: "key", name: i.name, pairField: i.pair_field }); return; }
-    act({ path: `/integrations/${i.name}/test`, onSuccess: (data) => toast(`${i.name}: ${data.test}`) });
-  };
-  return (
-    <>
-      <h2 className="sec">Integrations <span className="n">keys stay encrypted on this machine</span></h2>
-      <div className="card">
-        <table>
-          <thead><tr><th>Provider</th><th>Used for</th><th>Test</th><th /></tr></thead>
-          <tbody>
-            {S.integrations.map((i) => (
-              <tr key={i.name}>
-                <td><b className="small">{i.label}</b><div className="mono tiny muted">{i.name}</div></td>
-                <td className="small muted">{i.used}</td>
-                <td>{i.set ? <span className="tag ok">{i.test}</span> : <span className="tag warn">not set</span>}</td>
-                <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                  {i.set && i.deletable ? (
-                    <button className="btn sm danger" style={{ marginRight: ".35rem" }}
-                      onClick={() => openModal({ type: "delete-key", name: i.name })}>
-                      Delete
-                    </button>
-                  ) : null}
-                  <button className="btn sm" onClick={() => i.set ? testIntegration(i) : openModal({ type: "key", name: i.name, pairField: i.pair_field })}>{i.set ? "Re-test" : "Add key"}</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <h2 className="sec">What you sell <span className="n">the brief the writer works from</span></h2>
-      <div className="card pad">
-        <div className="field">
-          <label>Product line</label>
-          <input value={product} placeholder="e.g. senior engineering capacity, fixed scope"
-            onChange={(e) => setProduct(e.target.value)} onBlur={saveProduct} />
-          <span className="hint">
-            One line. Analysis fills this in from your site; edit it if it missed the point.
-            Empty means drafts repeat the signal instead of describing your work.
-          </span>
-        </div>
-        {!S.product ? <div className="banner warn small" style={{ marginTop: ".5rem" }}>Empty — re-run site analysis or type it here.</div> : null}
-      </div>
-
-      <h2 className="sec">Model <span className="n">writer, replies and the assistant</span></h2>
-      <div className="card pad">
-        <div className="rowline" style={{ justifyContent: "space-between", alignItems: "center" }}>
-          <div>
-            <b className="small">{S.capabilities?.llm || "No model configured"}</b>
-            <div className="tiny muted">
-              {S.capabilities?.model ? `chosen: ${S.capabilities.model_provider} · ${S.capabilities.model}` : "boot default; pick a model to pin it"}
-            </div>
-          </div>
-          <button className="btn sm" onClick={() => openModal({ type: "key", name: S.capabilities?.model_provider === "openai" ? "OPENAI_API_KEY" : "COMMANDCODE_API_KEY" })}>
-            Change model
-          </button>
-        </div>
-        <div className="hint" style={{ marginTop: ".5rem" }}>
-          Changing the model takes effect immediately for new drafts, replies and chat turns.
-        </div>
-      </div>
-
-      <h2 className="sec">Mailboxes <span className="n">{S.mailboxes.length} · warmup running</span></h2>
-      <div className="card">
-        <table>
-          <thead><tr><th>Sending address</th><th>Provider</th><th>Warmup</th><th>Today</th><th /></tr></thead>
-          <tbody>
-            {S.mailboxes.length === 0 ? <tr><td colSpan="5"><div className="empty">No mailboxes yet.</div></td></tr> : S.mailboxes.map((m) => (
-              <tr key={m.id}>
-                <td><b className="small">{m.email}</b><div className="tiny muted">{S.project.domain || "no domain"} · {m.dmarc ? "DMARC ok" : "DMARC missing"}</div></td>
-                <td className="small">{m.provider}</td>
-                <td><div className="small">day {m.warmupDay} of 14</div><div className="progress" style={{ width: 90, marginTop: ".25rem" }}><span style={{ width: `${Math.round(m.warmupDay / 14 * 100)}%`, background: "var(--accent)" }} /></div></td>
-                <td className="small">{m.allowance} / {m.cap}</td>
-                <td style={{ textAlign: "right" }}><button className="btn sm" onClick={() => act({ path: `/mailboxes/${m.id}/test`, message: "SMTP login ok · IMAP login ok (no message sent)" })}>Test</button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <div style={{ padding: ".6rem .8rem" }}><button className="btn sm" onClick={() => openModal({ type: "mailbox" })}>+ Add mailbox</button></div>
-      </div>
-
-      <div className="split" style={{ marginTop: "1rem" }}>
-        <div>
-          <h2 className="sec">Sending rules</h2>
-          <div className="card pad">
-            <label className="switch" style={{ display: "flex", marginBottom: ".6rem" }}><input type="checkbox" checked disabled /><span>Require approval before every send</span></label>
-            <label className="switch" style={{ display: "flex", marginBottom: ".6rem" }}><input type="checkbox" checked={S.sending.catch_all} disabled /><span>Send to catch-all (risky) addresses</span></label>
-            <label className="switch" style={{ display: "flex", marginBottom: ".6rem" }}><input type="checkbox" checked={S.sending.stop_on_reply} disabled /><span>Company-wide stop on reply or opt-out</span></label>
-            <div className="grid g2" style={{ marginTop: ".8rem" }}>
-              <div className="field"><label>Daily sends, all mailboxes</label><input value={S.sending.daily_sends} readOnly /></div>
-              <div className="field"><label>Per company, per day</label><input value={S.sending.per_company_per_day} readOnly /></div>
-              <div className="field"><label>Bounce kill switch</label><input value={`${S.sending.bounce_kill}%`} readOnly /></div>
-              <div className="field"><label>Quiet hours</label><input value={`${S.sending.quiet_start}–${S.sending.quiet_end} ${S.sending.timezone}`} readOnly /></div>
-            </div>
-          </div>
-        </div>
-        <div>
-          <h2 className="sec">Compliance &amp; data</h2>
-          <div className="card pad">
-            <div className="field"><label>Postal address in footer</label><input value={S.sending.postal_address || ""} readOnly /></div>
-            <div className="field"><label>Opt-out line</label><input value={S.sending.optout || ""} readOnly /></div>
-            <div className="field"><label>Budget: enrich credits per run</label><input value={S.sending.max_credits} readOnly /><span className="hint">Hard stop per run, not a target.</span></div>
-            <div className="rowline" style={{ gap: ".4rem", marginTop: ".4rem" }}>
-              <a className="btn sm" href="/api/v1/export">Export data</a>
-              <button className="btn sm" onClick={() => act({ path: "/backup", message: "Backup written to data/backups/" })}>Backup now</button>
-            </div>
-            <div className="tiny muted" style={{ marginTop: ".6rem" }}>Local SQLite · backups land in data/backups/</div>
-          </div>
-        </div>
-      </div>
-    </>
-  );
-}

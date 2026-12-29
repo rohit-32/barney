@@ -204,6 +204,8 @@ func main() {
 		serperSwitch.Set(agent.NewSerper(st.EnvOrSecret(ctx, "SERPER_API_KEY")))
 		enrichSwitch.Set(buildEnrichClient(ctx, st))
 		ranksSwitch.Set(buildRanksClient(ctx, st))
+		model.Set(modelClient(ctx, st))
+		handler.ModelName = model.Name()
 	}
 	handler.BrowserName = renderer.Name()
 	if model != nil {
@@ -228,7 +230,12 @@ func main() {
 // key (env wins over store), or nil when no key is configured.
 func buildEnrichClient(ctx context.Context, st *store.Store) *enrich.Client {
 	if key := st.EnvOrSecret(ctx, "ENRICH_API_KEY"); key != "" {
-		return enrich.New(env("ENRICH_BASE_URL"), key, 100)
+		_, _, _, sending, _, _ := st.Settings(ctx)
+		maxCredits := sending.MaxCredits
+		if maxCredits <= 0 {
+			maxCredits = 100
+		}
+		return enrich.New(env("ENRICH_BASE_URL"), key, maxCredits)
 	}
 	return nil
 }

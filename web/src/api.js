@@ -69,6 +69,34 @@ export async function logout() {
   accessToken = null;
 }
 
+async function downloadCSV() {
+  const get = () => fetch(BASE + "/export", {
+    credentials: "same-origin",
+    headers: accessToken ? { authorization: `Bearer ${accessToken}` } : {}
+  });
+  let res = await get();
+  if (res.status === 401) {
+    try {
+      await refresh();
+    } catch {
+      window.dispatchEvent(new Event("barney:unauthorized"));
+      throw failure(res, null);
+    }
+    res = await get();
+  }
+  if (!res.ok) {
+    let data = null;
+    try { data = await res.json(); } catch {}
+    throw failure(res, data);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "barney-export.csv";
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 export const api = {
   request,
   getState: () => request("GET", "/ui/state"),
@@ -102,7 +130,7 @@ export const api = {
   switchProject: (id) => request("POST", `/projects/${id}/activate`, {}),
   updateProject: (id, name, description) => request("PATCH", `/projects/${id}`, { name, description }),
   deleteProject: (id) => request("DELETE", `/projects/${id}`),
-  exportURL: () => BASE + "/export",
+  exportCSV: downloadCSV,
   chatThread: () => request("GET", "/chat/thread"),
   chatClear: () => request("DELETE", "/chat/thread"),
   chat: (message, view) => request("POST", "/chat", { message, view }),

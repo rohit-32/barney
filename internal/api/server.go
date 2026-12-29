@@ -134,8 +134,11 @@ func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agen
 	g.POST("/setup/apply", s.handleApply)
 	g.POST("/setup/complete", s.handleComplete)
 	g.PUT("/product", s.handleProduct)
+	g.PUT("/offers", s.handleSetOffers)
+	g.PUT("/sending", s.handleSetSending)
 	g.POST("/discover", s.handleDiscover)
 	g.POST("/companies/import", s.handleImport)
+	g.POST("/companies/:id/enrich", s.handleEnrichCompany)
 	g.GET("/projects", s.handleListProjects)
 	g.POST("/projects", s.handleNewProject)
 	g.POST("/projects/:id/activate", s.handleActivateProject)
@@ -259,6 +262,94 @@ func (s *Server) handleProduct(c *echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"ok": true})
 }
 
+type offersRequest struct {
+	Offers []store.Offer `json:"offers"`
+}
+
+func (s *Server) handleSetOffers(c *echo.Context) error {
+	var req offersRequest
+	if err := c.Bind(&req); err != nil {
+		return bad(c, http.StatusBadRequest, "invalid json")
+	}
+	if err := s.Svc.SetOffers(c.Request().Context(), req.Offers); err != nil {
+		return bad(c, http.StatusBadRequest, err.Error())
+	}
+	s.Store.AddEvent(c.Request().Context(), "settings", "offers updated", false)
+	return c.JSON(http.StatusOK, map[string]any{"ok": true})
+}
+
+// sendingPatch carries only the guardrails the dashboard edits. A nil field is
+// left alone, so the pause switch and other server-owned fields survive.
+type sendingPatch struct {
+	MaxCredits    *int     `json:"max_credits"`
+	DailySends    *int     `json:"daily_sends"`
+	PerCompanyDay *int     `json:"per_company_per_day"`
+	BounceKill    *float64 `json:"bounce_kill"`
+	QuietStart    *string  `json:"quiet_start"`
+	QuietEnd      *string  `json:"quiet_end"`
+	Timezone      *string  `json:"timezone"`
+	PostalAddress *string  `json:"postal_address"`
+	OptOut        *string  `json:"optout"`
+	CatchAll      *bool    `json:"catch_all"`
+	StopOnReply   *bool    `json:"stop_on_reply"`
+	SendWindow    *string  `json:"send_window"`
+}
+
+func (s *Server) handleSetSending(c *echo.Context) error {
+	var req sendingPatch
+	if err := c.Bind(&req); err != nil {
+		return bad(c, http.StatusBadRequest, "invalid json")
+	}
+	ctx := c.Request().Context()
+	_, _, _, sending, _, _ := s.Store.Settings(ctx)
+	if req.MaxCredits != nil {
+		sending.MaxCredits = *req.MaxCredits
+	}
+	if req.DailySends != nil {
+		sending.DailySends = *req.DailySends
+	}
+	if req.PerCompanyDay != nil {
+		sending.PerCompanyDay = *req.PerCompanyDay
+	}
+	if req.BounceKill != nil {
+		sending.BounceKill = *req.BounceKill
+	}
+	if req.QuietStart != nil {
+		sending.QuietStart = strings.TrimSpace(*req.QuietStart)
+	}
+	if req.QuietEnd != nil {
+		sending.QuietEnd = strings.TrimSpace(*req.QuietEnd)
+	}
+	if req.Timezone != nil {
+		sending.Timezone = strings.TrimSpace(*req.Timezone)
+	}
+	if req.PostalAddress != nil {
+		sending.PostalAddress = strings.TrimSpace(*req.PostalAddress)
+	}
+	if req.OptOut != nil {
+		sending.OptOut = strings.TrimSpace(*req.OptOut)
+	}
+	if req.CatchAll != nil {
+		sending.CatchAll = *req.CatchAll
+	}
+	if req.StopOnReply != nil {
+		sending.StopOnReply = *req.StopOnReply
+	}
+	if req.SendWindow != nil {
+		sending.SendWindow = strings.TrimSpace(*req.SendWindow)
+	}
+	if err := s.Svc.SetSending(ctx, sending); err != nil {
+		return bad(c, http.StatusBadRequest, err.Error())
+	}
+	// The enrich client carries its per-run credit cap, so rebuild it when the
+	// budget changes instead of waiting for a restart.
+	if s.RefreshProviders != nil {
+		s.RefreshProviders(ctx)
+	}
+	s.Store.AddEvent(ctx, "settings", "sending rules updated", false)
+	return c.JSON(http.StatusOK, map[string]any{"ok": true, "sending": sending})
+}
+
 func (s *Server) handleComplete(c *echo.Context) error {
 	if err := s.Svc.CompleteSetup(c.Request().Context()); err != nil {
 		return bad(c, http.StatusInternalServerError, err.Error())
@@ -291,6 +382,28 @@ func (s *Server) handleImport(c *echo.Context) error {
 	}
 	imported, skipped := s.Svc.ImportDomains(c.Request().Context(), req.Text)
 	return c.JSON(http.StatusOK, map[string]any{"imported": imported, "skipped": skipped})
+}
+
+// handleEnrichCompany runs Enrich for one company on demand (the "Find another"
+// button). It returns how many new contacts were stored and verified.
+func (s *Server) handleEnrichCompany(c *echo.Context) error {
+	if s.Agent == nil {
+		return bad(c, http.StatusServiceUnavailable, "agent unavailable")
+	}
+	found, verified, err := s.Agent.EnrichCompany(c.Request().Context(), c.Param("id"))
+	if err != nil {
+		var insufficient *enrich.InsufficientCreditsError
+		switch {
+		case errors.As(err, &insufficient) || errors.Is(err, enrich.CreditCapError):
+			return bad(c, http.StatusPaymentRequired, err.Error())
+		case errors.Is(err, agent.ErrCompanyNotFound):
+			return bad(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, enrich.ErrNotConfigured):
+			return bad(c, http.StatusServiceUnavailable, err.Error())
+		}
+		return bad(c, http.StatusBadGateway, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]any{"ok": true, "found": found, "verified": verified})
 }
 
 type projectRequest struct {
@@ -660,12 +773,14 @@ type integrationRequest struct {
 	Pair string `json:"pair"`
 }
 
-// refreshProvidersFor rebuilds the Serper/Enrich/DataForSEO clients after
-// one of their keys changes, so the agent and assistant pick the change up
-// without a restart. LLM keys are handled separately by the model endpoint.
+// refreshProvidersFor rebuilds the provider clients after one of their keys
+// changes, so the agent and assistant pick the change up without a restart.
+// LLM keys rebuild the live model slot from the remaining keys, so deleting the
+// last one disables the writer and chat immediately (an env key still wins).
 func (s *Server) refreshProvidersFor(ctx context.Context, name string) {
 	switch name {
-	case "SERPER_API_KEY", "ENRICH_API_KEY", "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD":
+	case "SERPER_API_KEY", "ENRICH_API_KEY", "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD",
+		"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "COMMANDCODE_API_KEY":
 		if s.RefreshProviders != nil {
 			s.RefreshProviders(ctx)
 		}

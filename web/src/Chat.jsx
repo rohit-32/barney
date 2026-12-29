@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Btn } from "./ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { useApp } from "./ctx";
@@ -38,7 +39,9 @@ export default function Chat() {
       queryClient.invalidateQueries({ queryKey: ["chat", activeID] });
       queryClient.invalidateQueries({ queryKey: ["state"] });
       reply.tool_runs?.forEach((run) => {
-        if (run.name === "open_mailbox_form") openModal({ type: "mailbox" });
+        if (run.name === "open_mailbox_form") {
+          openModal({ type: "mailbox", prefill: run.extra?.prefill || {} });
+        }
       });
       if (reply.tool_runs?.some((r) => /ICP|offers|sequence|rules/.test(r.summary))) setView(view);
     },
@@ -67,12 +70,12 @@ export default function Chat() {
     const message = (text ?? draft).trim();
     if (!message || send.isPending) return;
     setDraft("");
-    send.mutate(message);
+    return send.mutateAsync(message).catch(() => {});
   };
 
   if (!open) {
     return (
-      <button className="chat-fab" onClick={() => setOpen(true)} title="Chat with the assistant" aria-label="Open assistant chat">
+      <Btn className="chat-fab" onClick={() => setOpen(true)} title="Chat with the assistant" aria-label="Open assistant chat">
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
           <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.4 3.6c-.6.5-1.6.1-1.6-.8V5.5Z"
             fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
@@ -81,7 +84,7 @@ export default function Chat() {
           <circle cx="15.5" cy="9" r="1" fill="currentColor" />
         </svg>
         <span className="chat-fab-label">Assistant</span>
-      </button>
+      </Btn>
     );
   }
 
@@ -93,15 +96,15 @@ export default function Chat() {
           only {S.project.domain || S.project.name || "this project"}
         </span>
         <span style={{ flex: 1 }} />
-        <button className="btn ghost sm" title="Start over" onClick={() => api.chatClear().then(() => queryClient.invalidateQueries({ queryKey: ["chat", activeID] }))}>Clear</button>
-        <button className="btn ghost sm" onClick={() => setOpen(false)} title="Close" aria-label="Close assistant">×</button>
+        <Btn className="btn ghost sm" title="Start over" onClick={() => api.chatClear().then(() => queryClient.invalidateQueries({ queryKey: ["chat", activeID] }))}>Clear</Btn>
+        <Btn className="btn ghost sm" onClick={() => setOpen(false)} title="Close" aria-label="Close assistant">×</Btn>
       </header>
 
       {!enabled ? (
         <div className="chat-empty">
           <p>The assistant needs a tool-capable model key.</p>
-          <p className="tiny muted">Add an Anthropic, OpenAI or CommandCode key in Settings, then restart barneyd.</p>
-          <button className="btn sm" onClick={() => setView("settings")}>Open Settings</button>
+          <p className="tiny muted">Add an Anthropic, OpenAI or CommandCode key in Settings, then pick a model.</p>
+          <Btn className="btn sm" onClick={() => setView("settings")}>Open Settings</Btn>
         </div>
       ) : (
         <>
@@ -110,7 +113,7 @@ export default function Chat() {
               <div className="chat-empty">
                 <p>Ask me to change the ICP, research a site, or write a sequence.</p>
                 <div className="chips">
-                  {chips.map((c) => <button className="chip" key={c} onClick={() => submit(c)}>{c}</button>)}
+                  {chips.map((c) => <Btn className="chip" key={c} onClick={() => submit(c)}>{c}</Btn>)}
                 </div>
               </div>
             ) : messages.map((m) => (
@@ -131,7 +134,7 @@ export default function Chat() {
             {send.data?.undo?.length ? (
               <div className="chips" style={{ padding: "0 .9rem .4rem" }}>
                 {send.data.undo.map((u) => (
-                  <button className="chip" key={u.id} onClick={() => undo.mutate(u.id)}>Undo {u.target}</button>
+                  <Btn className="chip" key={u.id} onClick={() => undo.mutateAsync(u.id).catch(() => {})}>Undo {u.target}</Btn>
                 ))}
               </div>
             ) : null}
@@ -146,7 +149,7 @@ export default function Chat() {
                 if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
               }}
             />
-            <button className="btn primary sm" onClick={() => submit()} disabled={send.isPending || !draft.trim()}>Send</button>
+            <Btn className="btn primary sm" onClick={() => submit()} disabled={send.isPending || !draft.trim()}>Send</Btn>
           </div>
         </>
       )}
