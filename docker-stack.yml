@@ -11,6 +11,8 @@ services:
     expose:
       - "8181"
     # ports: ["8181:8181"]  # bare Swarm only; not needed with Dokploy domains
+    networks:
+      - dokploy-network
     volumes:
       - barney-data:/data
     environment:
@@ -30,6 +32,10 @@ services:
         parallelism: 1
         order: stop-first
         delay: 10s
+
+networks:
+  dokploy-network:
+    external: true
 
 volumes:
   barney-data:

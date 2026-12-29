@@ -73,10 +73,13 @@ Dokploy **Stack** app:
 
 Dokploy runs `docker stack deploy --prune --with-registry-auth`, so private
 GHCR pulls work once a registry is configured. Data lives in the `barney-data`
-volume. For plain Docker Swarm without Dokploy, `cp .env.example .env`, export
-it, run `docker stack deploy -c docker-stack.yml barney`, and put a TLS
-reverse proxy in front or uncomment the `ports` line in the stack file. The
-service uses `stop-first` so SQLite never has two writers.
+volume. The service joins Dokploy's external `dokploy-network` so Traefik can
+reach port 8181. For plain Docker Swarm without Dokploy, create that network
+(`docker network create -d overlay --attachable dokploy-network`), `cp
+.env.example .env`, export it, run
+`docker stack deploy -c docker-stack.yml barney`, and put a TLS reverse proxy
+in front or uncomment the `ports` line in the stack file. The service uses
+`stop-first` so SQLite never has two writers.
 
 ## Keys
 
