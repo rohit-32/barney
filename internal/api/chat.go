@@ -63,7 +63,7 @@ func (s *Server) handleChatUndo(c *echo.Context) error {
 
 func (s *Server) applyUndo(ctx context.Context, undo store.Undo) error {
 	switch undo.Target {
-	case "icp", "offers", "sending", "signals", "product":
+	case "icp", "offers", "sending", "signals", "product", "agent_prompt", "setup":
 		return s.Svc.RestoreSetting(ctx, undo.Key, undo.BeforeJSON)
 	case "project":
 		var project store.Project

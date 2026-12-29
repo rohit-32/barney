@@ -11,8 +11,9 @@ Self-hosted cold-outreach engine. One Go binary:
 - The dashboard is a **React + TanStack Query** app in `web/`, built by Vite
   and embedded in the binary. Echo serves it at `/`; no runtime Node.
 - **Assistant** dock on every screen: a separate chat agent that researches
-  sites (headless Chrome), edits the ICP and offers, writes sequences and opens
-  forms. It can never send, approve or see a password.
+  sites (headless Chrome), edits the ICP and offers, writes sequences, manages
+  campaigns and opens forms. It can never send email or see a password, and it
+  never exposes keys, models or raw database access.
 
 The full build contract lives in `PROMPT.md` (local, untracked). `docs/*.html` are
 design references only (mock, tracker, flow diagram); they are not served.

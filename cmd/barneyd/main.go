@@ -196,6 +196,9 @@ func main() {
 	}
 
 	chat := assistant.New(st, svc, model, renderer, serperAdapter{client: serperSwitch}, ranksSwitch, log)
+	chat.People = enrichSwitch
+	chat.Enricher = ag
+	chat.Mail = mailSvc
 	authMgr := auth.New(cfg.AdminUser, cfg.AdminPass, cfg.JWTSecret, st)
 	srv, handler := api.New(log, st, svc, ag, mailSvc, model, enrichSwitch, authMgr, trigger)
 	// Saving/deleting a provider key in Settings rebuilds these clients in

@@ -100,6 +100,7 @@ func (s *Service) AnalyseSite(ctx context.Context, rawDomain string, dryRun bool
 			draft = refined
 		}
 	}
+	assignOfferIDs(draft.Offers)
 	if dryRun {
 		return draft, nil
 	}
@@ -121,69 +122,213 @@ func (s *Service) DeterministicDraft(d string, facts agent.SiteFacts) DraftSite 
 
 func (s *Service) deterministicDraft(d string, facts agent.SiteFacts) DraftSite {
 	name := firstNonEmpty(facts.Name, TitleFromDomain(d))
-	industries := []string{"B2B software"}
-	if facts.AIBuilt {
-		industries = []string{"AI-native startups", "SaaS"}
-	} else if facts.Tech != nil {
-		industries = []string{"SaaS", "software teams"}
+	tech := append([]string{}, facts.Tech...)
+	techLabel := strings.Join(tech, " + ")
+	if techLabel == "" {
+		techLabel = "the current stack"
 	}
-	triggers := facts.Tech
-	if triggers == nil {
-		triggers = []string{}
+	tokens := wordTokens(strings.ToLower(name + " " + facts.Description + " " + techLabel))
+	vertical := "generic"
+	switch {
+	case facts.AIBuilt || hasToken(tokens, "ai", "lovable", "supabase", "llm", "artificial", "intelligence"):
+		vertical = "ai"
+	case hasToken(tokens, "logistics", "fleet", "haulage", "transport", "warehouse", "shipping", "dispatch", "route"):
+		vertical = "logistics"
+	case hasToken(tokens, "ecommerce", "commerce", "retail", "shop", "shopify", "store", "camping", "outdoor", "gear"):
+		vertical = "ecommerce"
+	case hasToken(tokens, "agency", "agencies", "studio", "brand", "design", "creative", "webflow"):
+		vertical = "agency"
 	}
 	icp := store.ICP{
-		Industries: industries,
-		Size:       "10–200 employees",
-		Titles:     []string{"CTO", "VP Engineering", "Head of Product", "Founder"},
-		Geo:        []string{"United States", "United Kingdom", "Germany"},
-		Triggers:   triggers,
-		Exclude:    []string{"agencies", "staffing firms", "directories"},
+		Size:     "10–200 employees",
+		Geo:      []string{"United States", "United Kingdom", "Germany"},
+		Triggers: tech,
 	}
-	offers := []store.Offer{
-		{
-			ID: "of1", Name: "Senior engineering capacity", On: true,
-			Angle:  "A shipping team that does not need to hire to unblock the roadmap.",
-			Signal: "HIRING_ROLE — an engineering role open for 30+ days",
-			Proof:  "Two React/Next builds shipped this year, one stalled migration rescued.",
-			CTA:    "30-minute call",
-		},
-		{
-			ID: "of2", Name: "AI-built app risk review", On: true,
-			Angle:  "A product built with an AI builder that works in the demo and not under load.",
-			Signal: "TECH_STACK — AI builder artifacts, thin auth, no schema",
-			Proof:  "Fixed-scope review: five risks, ranked, with the one fix that matters first.",
-			CTA:    "Book the review",
-		},
-		{
-			ID: "of3", Name: "Frontend and API hardening", On: true,
-			Angle:  "A working product that needs the unglamorous work before the next customer.",
-			Signal: "NO_SCHEMA_MARKUP — no structured data on a commercial site",
-			Proof:  "One release moved from a three-week to a four-day cadence.",
-			CTA:    "30-minute call",
-		},
+	if icp.Triggers == nil {
+		icp.Triggers = []string{}
 	}
+	var offers []store.Offer
 	product := "senior engineering capacity, fixed scope"
-	if facts.AIBuilt {
-		product = "fixed-scope review of AI-built apps"
+	switch vertical {
+	case "ai":
+		topic := pickToken(tokens, "support", "automation", "saas", "ai")
+		icp.Industries = []string{"AI-native SaaS"}
+		icp.Titles = []string{"CTO", "VP Engineering", "Head of Product", "Founder"}
+		icp.Exclude = []string{"agencies", "staffing firms", "directories"}
+		product = "fixed-scope review of AI-built apps and " + topic + " automation"
+		offers = []store.Offer{
+			{ID: "of1", Name: "AI-built app risk review", On: true,
+				Angle:  "A " + topic + " product built with AI that works in demos and needs hardening under load.",
+				Signal: "AI_BUILT_APP — " + techLabel + " build with thin auth and no schema",
+				Proof:  "Fixed-scope review: five risks ranked by impact; we work directly in " + techLabel + ".",
+				CTA:    "Book the review"},
+			{ID: "of2", Name: "Support automation hardening", On: true,
+				Angle:  "AI " + topic + " automation that holds up at volume and on edge cases.",
+				Signal: "TECH_STACK — " + techLabel + " stack with custom glue code",
+				Proof:  "One release moved a " + topic + " tool from weekly hotfixes to a steady cadence.",
+				CTA:    "30-minute call"},
+			{ID: "of3", Name: "AI feature delivery pod", On: true,
+				Angle:  "A senior pod that ships AI features into your " + topic + " product.",
+				Signal: "HIRING_ROLE — engineering capacity gap on the AI roadmap",
+				Proof:  "Two AI features shipped without adding headcount.",
+				CTA:    "Check availability"},
+		}
+	case "logistics":
+		topic := pickToken(tokens, "fleet", "logistics", "haulage", "transport", "warehouse")
+		icp.Industries = []string{"Logistics and fleet software"}
+		icp.Titles = []string{"COO", "VP Operations", "CTO", "Head of Engineering"}
+		icp.Exclude = []string{"staffing firms", "freight brokers", "directories"}
+		product = "senior engineering pods for " + topic + " and logistics software"
+		offers = []store.Offer{
+			{ID: "of1", Name: "Fleet software build-out", On: true,
+				Angle:  "A senior pod that ships " + topic + " and logistics software without a long hiring cycle.",
+				Signal: "HIRING_ROLE — engineering capacity gap on the " + topic + " roadmap",
+				Proof:  "Two dispatch tools shipped in " + techLabel + " without adding headcount.",
+				CTA:    "30-minute call"},
+			{ID: "of2", Name: "Logistics portal hardening", On: true,
+				Angle:  "A logistics portal that needs reliability work before the next haulage customer.",
+				Signal: "NO_SCHEMA_MARKUP — no structured data on " + topic + " pages",
+				Proof:  "One release moved a " + topic + " portal to a four-day cadence.",
+				CTA:    "Book the review"},
+			{ID: "of3", Name: "Dispatch integration pod", On: true,
+				Angle:  "Connect " + techLabel + " dispatch data to " + topic + " and transport systems.",
+				Signal: "TECH_STACK — " + techLabel + " stack needing integration work",
+				Proof:  "Fixed scope: one " + topic + " integration shipped and documented.",
+				CTA:    "Check availability"},
+		}
+	case "ecommerce":
+		topic := pickToken(tokens, "camping", "outdoor", "retail", "ecommerce", "shop", "gear")
+		icp.Industries = []string{"Ecommerce and retail"}
+		icp.Titles = []string{"Head of Ecommerce", "CTO", "COO", "Founder"}
+		icp.Exclude = []string{"dropshipping networks", "marketplaces", "directories"}
+		product = "ecommerce engineering for online stores and " + topic + " brands"
+		offers = []store.Offer{
+			{ID: "of1", Name: "Storefront performance tune-up", On: true,
+				Angle:  "A " + topic + " ecommerce store slowing down at checkout and on product pages.",
+				Signal: "TECH_STACK — " + techLabel + " storefront with heavy scripts",
+				Proof:  "One release cut checkout time by 40% on " + techLabel + ".",
+				CTA:    "15-minute call"},
+			{ID: "of2", Name: "Catalog schema and SEO", On: true,
+				Angle:  "Product pages for a " + topic + " catalog that search engines cannot read.",
+				Signal: "NO_SCHEMA_MARKUP — product pages lack structured data",
+				Proof:  "Structured product data added across the " + topic + " catalog in one sprint.",
+				CTA:    "30-minute call"},
+			{ID: "of3", Name: "Checkout reliability review", On: true,
+				Angle:  "An ecommerce checkout that drops orders during peak retail traffic.",
+				Signal: "HIRING_ROLE — ecommerce engineering capacity gap",
+				Proof:  "Five checkout risks ranked with the first fix scoped.",
+				CTA:    "Book the review"},
+		}
+	case "agency":
+		topic := pickToken(tokens, "brand", "design", "agency", "creative", "studio")
+		icp.Industries = []string{"Creative agency and design studios"}
+		icp.Titles = []string{"Founder", "Managing Director", "Head of Delivery", "CTO"}
+		icp.Exclude = []string{"recruiters", "marketplaces", "directories"}
+		product = "white-label design and delivery pods for " + topic + " and agency teams"
+		offers = []store.Offer{
+			{ID: "of1", Name: "White-label delivery capacity", On: true,
+				Angle:  "An agency with overflow " + topic + " and design work and no room to hire.",
+				Signal: "INCUMBENT_AGENCY — outsourced build detected on " + techLabel + " sites",
+				Proof:  "Two agency builds shipped on time in " + techLabel + ".",
+				CTA:    "20-minute call"},
+			{ID: "of2", Name: "Client portal builds", On: true,
+				Angle:  "A creative studio that needs a dependable " + topic + " portal build partner.",
+				Signal: "HIRING_ROLE — delivery capacity gap on agency projects",
+				Proof:  "Two client portals shipped and handed over documented.",
+				CTA:    "Check availability"},
+			{ID: "of3", Name: "Design-to-web hardening", On: true,
+				Angle:  "A " + topic + " and design site that needs the technical work before launch.",
+				Signal: "NO_SCHEMA_MARKUP — client sites lack structured data",
+				Proof:  "One launch moved from a three-week to a four-day cadence.",
+				CTA:    "30-minute call"},
+		}
+	default:
+		icp.Industries = []string{"B2B software"}
+		icp.Titles = []string{"CTO", "VP Engineering", "Head of Product", "Founder"}
+		icp.Exclude = []string{"agencies", "staffing firms", "directories"}
+		product = "senior engineering capacity, fixed scope"
+		offers = []store.Offer{
+			{ID: "of1", Name: "Senior engineering capacity", On: true,
+				Angle:  "A shipping team that does not need to hire to unblock the roadmap.",
+				Signal: "HIRING_ROLE — an engineering role open for 30+ days",
+				Proof:  "Two builds shipped this year in " + techLabel + ", one stalled migration rescued.",
+				CTA:    "30-minute call"},
+			{ID: "of2", Name: "AI-built app risk review", On: true,
+				Angle:  "A product built with an AI builder that works in the demo and not under load.",
+				Signal: "TECH_STACK — " + techLabel + " with thin auth and no schema",
+				Proof:  "Fixed-scope review: five risks ranked with the one fix that matters first.",
+				CTA:    "Book the review"},
+			{ID: "of3", Name: "Frontend and API hardening", On: true,
+				Angle:  "A working product that needs the unglamorous work before the next customer.",
+				Signal: "NO_SCHEMA_MARKUP — no structured data on a commercial site",
+				Proof:  "One release moved from a three-week to a four-day cadence.",
+				CTA:    "30-minute call"},
+		}
 	}
 	return DraftSite{Domain: d, Name: name, ICP: icp, Offers: offers, Product: product}
 }
 
+func wordTokens(text string) map[string]bool {
+	out := map[string]bool{}
+	var b strings.Builder
+	flush := func() {
+		if b.Len() > 0 {
+			out[b.String()] = true
+			b.Reset()
+		}
+	}
+	for _, r := range strings.ToLower(text) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			flush()
+		}
+	}
+	flush()
+	return out
+}
+
+func hasToken(tokens map[string]bool, words ...string) bool {
+	for _, w := range words {
+		if tokens[strings.ToLower(w)] {
+			return true
+		}
+	}
+	return false
+}
+
+func pickToken(tokens map[string]bool, candidates ...string) string {
+	for _, w := range candidates {
+		if tokens[strings.ToLower(w)] {
+			return w
+		}
+	}
+	if len(candidates) > 0 {
+		return candidates[0]
+	}
+	return "software"
+}
+
 func (s *Service) modelDraft(ctx context.Context, base DraftSite, facts agent.SiteFacts) (DraftSite, bool) {
-	prompt := fmt.Sprintf(`Site: %s
+	prompt := fmt.Sprintf(`Company: %s
+Site: %s
 Detected tech: %s
 Description: %s
 
-Draft the ICP and three offers for cold outreach. Return JSON only, no prose:
+Draft the ICP and three distinct offers for cold outreach. Return JSON only, no prose:
 {"icp":{"industries":[],"size":"","titles":[],"geo":[],"triggers":[],"exclude":[]},
  "offers":[{"name":"","angle":"","signal":"","proof":"","cta":""}],
  "product_text":""}
 
-Hard limits: at most 3 industries, 2-4 titles, 3 geo, 4 triggers, 4 exclude.
-Exactly 3 offers, each name under 6 words and each angle one sentence.
-Set product_text to one short line describing what this company sells.`,
-		base.Domain, strings.Join(facts.Tech, ", "), facts.Description)
-	raw, err := s.LLM.Complete(ctx, "You are a B2B outbound strategist. Be concrete, never invent proof.", prompt)
+Rules:
+- Offers must be distinct: unique names, angles and signals; each name under 6 words and each angle one sentence.
+- Each signal must start with a valid signal code from the catalog followed by " — " and one specific detail from the site: %s.
+- Proof must be grounded in the observed site facts or research; never invent proof.
+- Give each offer a concrete CTA (call to action), such as a 30-minute call or a fixed-scope review.
+- Hard limits: at most 3 industries, 2-4 titles, 3 geo, 4 triggers, 4 exclude.
+- Exactly 3 offers. Set product_text to one short line describing what this company sells.`,
+		base.Name, base.Domain, strings.Join(facts.Tech, ", "), facts.Description, strings.Join(SignalCodes, ", "))
+	raw, err := s.LLM.Complete(ctx, "You are a B2B outbound strategist. Be concrete, ground every claim in the site, and never invent proof.", prompt)
 	if err != nil {
 		s.Log.Warn("draft: model call failed, using the generic fallback", "error", err)
 		return base, false
@@ -209,12 +354,46 @@ Set product_text to one short line describing what this company sells.`,
 		s.Log.Warn("draft: model returned no offers, using the generic fallback", "reply", truncateForLog(body))
 		return base, false
 	}
-	for i := range offers {
-		if offers[i].ID == "" {
-			offers[i].ID = fmt.Sprintf("of%d", i+1)
-		}
-		offers[i].On = true
+	if len(offers) > 3 {
+		offers = offers[:3]
 	}
+	validCodes := map[string]bool{}
+	for _, code := range SignalCodes {
+		validCodes[code] = true
+	}
+	seenNames, seenAngles, seenSignals := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for i := range offers {
+		o := &offers[i]
+		o.Name = strings.TrimSpace(o.Name)
+		o.Angle = strings.TrimSpace(o.Angle)
+		o.Signal = strings.TrimSpace(o.Signal)
+		o.Proof = strings.TrimSpace(o.Proof)
+		o.CTA = strings.TrimSpace(o.CTA)
+		if o.Name == "" || o.Angle == "" || o.Signal == "" || o.Proof == "" || o.CTA == "" {
+			s.Log.Warn("draft: model offer is missing a field, using the generic fallback", "index", i, "reply", truncateForLog(body))
+			return base, false
+		}
+		if len(strings.Fields(o.Name)) > 6 || len(o.Angle) > 220 {
+			s.Log.Warn("draft: model offer exceeds name/angle limits, using the generic fallback", "index", i)
+			return base, false
+		}
+		code, detail, _ := strings.Cut(o.Signal, "—")
+		code = strings.ToUpper(strings.TrimSpace(code))
+		detail = strings.TrimSpace(detail)
+		if !validCodes[code] || detail == "" {
+			s.Log.Warn("draft: model offer signal is invalid, using the generic fallback", "index", i, "signal", o.Signal)
+			return base, false
+		}
+		o.Signal = code + " — " + detail
+		nameKey, angleKey, signalKey := strings.ToLower(o.Name), strings.ToLower(o.Angle), strings.ToLower(o.Signal)
+		if seenNames[nameKey] || seenAngles[angleKey] || seenSignals[signalKey] {
+			s.Log.Warn("draft: model returned duplicate offers, using the generic fallback", "index", i)
+			return base, false
+		}
+		seenNames[nameKey], seenAngles[angleKey], seenSignals[signalKey] = true, true, true
+		o.On = true
+	}
+	assignOfferIDs(offers)
 	product := parsed.Product
 	if product == "" {
 		product = base.Product
@@ -250,11 +429,7 @@ func (s *Service) ApplyICP(ctx context.Context, in ApplyInput) error {
 		return errors.New("ICP needs at least one industry")
 	}
 	offers := in.Offers
-	for i := range offers {
-		if offers[i].ID == "" {
-			offers[i].ID = fmt.Sprintf("of%d", i+1)
-		}
-	}
+	assignOfferIDs(offers)
 	_ = s.Store.SaveProject(ctx, s.ProjectName(ctx, d), d)
 	_ = s.Store.SetSetting(ctx, "icp", in.ICP)
 	_ = s.Store.SetSetting(ctx, "offers", offers)
@@ -267,7 +442,7 @@ func (s *Service) ApplyICP(ctx context.Context, in ApplyInput) error {
 		if _, err := s.Store.TemplateForOffer(ctx, o.ID); err == nil {
 			continue
 		}
-		steps := agent.FallbackSequence(agent.WriteInput{Offer: o, Signal: SignalFromOffer(o)})
+		steps := agent.FallbackSequence(agent.WriteInput{Offer: o, Signal: SignalFromOffer(o), Product: in.ProductText})
 		_, _ = s.Store.InsertTemplate(ctx, o.Name, o.ID, steps)
 	}
 	s.Store.AddEvent(ctx, "setup", "ICP and offers applied", false)
@@ -293,11 +468,8 @@ func (s *Service) SetOffers(ctx context.Context, offers []store.Offer) error {
 	if len(offers) == 0 {
 		return errors.New("at least one offer is required")
 	}
-	for i := range offers {
-		if offers[i].ID == "" {
-			offers[i].ID = fmt.Sprintf("of%d", i+1)
-		}
-	}
+	assignOfferIDs(offers)
+	_, _, _, _, product, _ := s.Store.Settings(ctx)
 	for _, o := range offers {
 		if !o.On {
 			continue
@@ -305,9 +477,26 @@ func (s *Service) SetOffers(ctx context.Context, offers []store.Offer) error {
 		if _, err := s.Store.TemplateForOffer(ctx, o.ID); err == nil {
 			continue
 		}
-		_, _ = s.Store.InsertTemplate(ctx, o.Name, o.ID, agent.FallbackSequence(agent.WriteInput{Offer: o, Signal: SignalFromOffer(o)}))
+		_, _ = s.Store.InsertTemplate(ctx, o.Name, o.ID, agent.FallbackSequence(agent.WriteInput{Offer: o, Signal: SignalFromOffer(o), Product: product}))
 	}
 	return s.Store.SetSetting(ctx, "offers", offers)
+}
+
+// assignOfferIDs keeps every offer addressable: empty or duplicate ids are
+// replaced with ofN so two offers never share a template/lookup key.
+func assignOfferIDs(offers []store.Offer) {
+	seen := map[string]bool{}
+	for i := range offers {
+		id := strings.TrimSpace(offers[i].ID)
+		if id == "" || seen[id] {
+			id = fmt.Sprintf("of%d", i+1)
+			for seen[id] {
+				id = id + "x"
+			}
+		}
+		offers[i].ID = id
+		seen[id] = true
+	}
 }
 
 // CompleteSetup marks the wizard finished.
@@ -485,6 +674,11 @@ func (s *Service) SetCampaignStatus(ctx context.Context, id, status string) erro
 	default:
 		return errors.New("status must be active or paused")
 	}
+	if _, err := s.Store.CampaignByID(ctx, id); err != nil {
+		if _, terr := s.Store.GetTemplate(ctx, id); terr != nil {
+			return errors.New("campaign not found")
+		}
+	}
 	return s.Store.SetCampaignStatus(ctx, id, status)
 }
 
@@ -537,14 +731,24 @@ func (s *Service) UpdateTemplate(ctx context.Context, id string, name, offer *st
 
 // DraftSteps is the assistant's model-backed or fallback sequence draft.
 func (s *Service) DraftSteps(ctx context.Context, offer store.Offer, signal store.Observation) []store.TemplateStep {
+	return s.DraftStepsFor(ctx, agent.WriteInput{Offer: offer, Signal: signal})
+}
+
+// DraftStepsFor drafts a sequence with the full brief (company, prospect,
+// product) so the writer can ground it in research instead of a stub.
+func (s *Service) DraftStepsFor(ctx context.Context, in agent.WriteInput) []store.TemplateStep {
+	if strings.TrimSpace(in.Product) == "" {
+		_, _, _, _, product, _ := s.Store.Settings(ctx)
+		in.Product = product
+	}
 	if s.LLM != nil {
 		writer := agent.NewWriter(s.LLM)
-		steps, err := writer.WriteSequence(ctx, agent.WriteInput{Offer: offer, Signal: signal})
+		steps, err := writer.WriteSequence(ctx, in)
 		if err == nil && len(steps) > 0 {
 			return steps
 		}
 	}
-	return agent.FallbackSequence(agent.WriteInput{Offer: offer, Signal: signal})
+	return agent.FallbackSequence(in)
 }
 
 func normalizeSteps(steps []store.TemplateStep) ([]store.TemplateStep, error) {
@@ -605,6 +809,9 @@ func (s *Service) EditDraft(ctx context.Context, id, subject, body string) error
 func (s *Service) Snooze(ctx context.Context, id string, days int) error {
 	if days <= 0 {
 		days = 90
+	}
+	if _, err := s.Store.ConversationByID(ctx, id); err != nil {
+		return errors.New("conversation not found")
 	}
 	until := s.now().AddDate(0, 0, days)
 	if err := s.Store.SnoozeConversation(ctx, id, until, "snoozed"); err != nil {
