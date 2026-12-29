@@ -62,6 +62,7 @@ type Store struct {
 	ownsRegistry bool
 	log          *slog.Logger
 	box          cipher.AEAD
+	key          []byte
 	nowFn        func() time.Time
 	closed       bool
 }
@@ -86,7 +87,7 @@ func Open(ctx context.Context, path string, key []byte, log *slog.Logger) (*Stor
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{Registry: registry, DB: registry, Path: path, registryPath: path, ownsRegistry: true, log: log, nowFn: Now}
+	s := &Store{Registry: registry, DB: registry, Path: path, registryPath: path, ownsRegistry: true, log: log, key: append([]byte(nil), key...), nowFn: Now}
 	if len(key) != 32 {
 		registry.Close()
 		return nil, fmt.Errorf("store: master key must be 32 bytes (got %d)", len(key))
@@ -276,7 +277,7 @@ func (s *Store) freshWorkspace(ctx context.Context, path string) error {
 	}
 	defer db.Close()
 	ws := &Store{DB: db, Registry: s.Registry, Path: s.registryPath, registryPath: s.registryPath,
-		log: s.log, box: s.box, nowFn: s.nowFn}
+		log: s.log, box: s.box, key: s.key, nowFn: s.nowFn}
 	if err := ws.migrateWorkspace(ctx); err != nil {
 		return err
 	}

@@ -85,6 +85,43 @@ func TestAskWritesICPWithUndo(t *testing.T) {
 	}
 }
 
+func TestAskWritesProductAndProjectWithUndo(t *testing.T) {
+	ctx := context.Background()
+	a, st := testAssistant(t, []llm.Turn{
+		{Calls: []llm.ToolCall{
+			{ID: "1", Name: "set_product", Input: json.RawMessage(`{"text":"Senior engineering pods for SaaS teams"}`)},
+			{ID: "2", Name: "update_project", Input: json.RawMessage(`{"name":"Acme Outbound","description":"Outreach for Acme Cloud"}`)},
+		}},
+		{Text: "Product line and project description updated."},
+	})
+	reply, err := a.Ask(ctx, "rewrite my product description", "setup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reply.ToolRuns) != 2 || !reply.ToolRuns[0].OK || !reply.ToolRuns[1].OK {
+		t.Fatalf("tool runs failed: %+v", reply.ToolRuns)
+	}
+	var product string
+	if err := st.GetSetting(ctx, "product", &product); err != nil || product != "Senior engineering pods for SaaS teams" {
+		t.Fatalf("product = %q (err=%v)", product, err)
+	}
+	project, err := st.ActiveProject(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if project.Name != "Acme Outbound" || project.Description != "Outreach for Acme Cloud" {
+		t.Fatalf("project not updated: %+v", project)
+	}
+	if len(reply.Undo) != 2 {
+		t.Fatalf("expected two undo snapshots, got %+v", reply.Undo)
+	}
+	for _, u := range reply.Undo {
+		if u.Target != "product" && u.Target != "project" {
+			t.Fatalf("unexpected undo target %q", u.Target)
+		}
+	}
+}
+
 func TestAskRejectsUnknownToolAndStops(t *testing.T) {
 	ctx := context.Background()
 	a, _ := testAssistant(t, []llm.Turn{

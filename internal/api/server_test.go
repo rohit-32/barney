@@ -1,10 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -79,6 +81,98 @@ func TestEmptyStateIsZeroed(t *testing.T) {
 	}
 	if st.ICP.Industries == nil || st.Mailboxes == nil || st.Events == nil {
 		t.Fatal("empty arrays must marshal as [], not null")
+	}
+}
+
+func TestBackupExportImportEndpoints(t *testing.T) {
+	srv, h, token := testServer(t)
+	ctx := context.Background()
+	if err := srv.Store.PutSecret(ctx, "SERPER_API_KEY", "restored-secret"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := srv.Store.UpsertCompany(ctx, "acme.com", "Acme", "new"); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/backup/export", nil)
+	req.Header.Set("authorization", "Bearer "+token)
+	exported := httptest.NewRecorder()
+	h.ServeHTTP(exported, req)
+	if exported.Code != http.StatusOK {
+		t.Fatalf("export = %d %s", exported.Code, exported.Body.String())
+	}
+	if exported.Body.Len() == 0 {
+		t.Fatal("empty export")
+	}
+
+	if _, _, err := srv.Store.UpsertCompany(ctx, "junk.example", "Junk", "new"); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Store.PutSecret(ctx, "SERPER_API_KEY", "changed"); err != nil {
+		t.Fatal(err)
+	}
+
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	part, err := mw.CreateFormFile("backup", "barney-backup.tar.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write(exported.Body.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/backup/import", &body)
+	req.Header.Set("content-type", mw.FormDataContentType())
+	req.Header.Set("authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("import = %d %s", rec.Code, rec.Body.String())
+	}
+	if got := srv.Store.GetSecret(ctx, "SERPER_API_KEY"); got != "restored-secret" {
+		t.Fatalf("secret after import = %q", got)
+	}
+	if _, err := srv.Store.CompanyByDomain(ctx, "acme.com"); err != nil {
+		t.Fatalf("restored company missing: %v", err)
+	}
+	if _, err := srv.Store.CompanyByDomain(ctx, "junk.example"); err == nil {
+		t.Fatal("post-export company survived import")
+	}
+}
+
+func TestApplyUndoProductAndProject(t *testing.T) {
+	srv, _, _ := testServer(t)
+	ctx := context.Background()
+	if err := srv.Store.SetSetting(ctx, "product", "new product"); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.applyUndo(ctx, store.Undo{Target: "product", Key: "product", BeforeJSON: `"old product"`}); err != nil {
+		t.Fatal(err)
+	}
+	var product string
+	if err := srv.Store.GetSetting(ctx, "product", &product); err != nil || product != "old product" {
+		t.Fatalf("product undo = %q (err=%v)", product, err)
+	}
+	project, err := srv.Store.ActiveProject(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.Store.UpdateProject(ctx, project.ID, "New Name", "New description"); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, _ := json.Marshal(store.Project{ID: project.ID, Name: "Old Name", Description: "Old description"})
+	if err := srv.applyUndo(ctx, store.Undo{Target: "project", Key: project.ID, BeforeJSON: string(snapshot)}); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := srv.Store.ActiveProject(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.Name != "Old Name" || restored.Description != "Old description" {
+		t.Fatalf("project undo = %+v", restored)
 	}
 }
 

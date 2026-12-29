@@ -60,8 +60,8 @@ export default function Chat() {
 
   const messages = thread.data?.messages || [];
   useEffect(() => {
-    if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
-  }, [messages.length, send.isPending, send.variables]);
+    if (open && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
+  }, [open, messages.length, send.isPending, send.variables]);
 
   const chips = useMemo(() => OPENERS[view] || OPENERS.today, [view]);
   const enabled = !!S.capabilities?.chat;

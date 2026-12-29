@@ -69,32 +69,54 @@ export async function logout() {
   accessToken = null;
 }
 
-async function downloadCSV() {
-  const get = () => fetch(BASE + "/export", {
-    credentials: "same-origin",
-    headers: accessToken ? { authorization: `Bearer ${accessToken}` } : {}
-  });
-  let res = await get();
-  if (res.status === 401) {
-    try {
-      await refresh();
-    } catch {
-      window.dispatchEvent(new Event("barney:unauthorized"));
-      throw failure(res, null);
-    }
-    res = await get();
+async function authFetch(path, init = {}) {
+  const make = () => {
+    const headers = new Headers(init.headers || {});
+    if (accessToken) headers.set("authorization", `Bearer ${accessToken}`);
+    return fetch(BASE + path, { credentials: "same-origin", ...init, headers });
+  };
+  let res = await make();
+  if (res.status !== 401) return res;
+  try {
+    await refresh();
+  } catch {
+    window.dispatchEvent(new Event("barney:unauthorized"));
+    throw failure(res, null);
   }
+  res = await make();
+  if (res.status === 401) window.dispatchEvent(new Event("barney:unauthorized"));
+  return res;
+}
+
+async function downloadFile(path, fallbackName) {
+  const res = await authFetch(path);
   if (!res.ok) {
     let data = null;
     try { data = await res.json(); } catch {}
     throw failure(res, data);
   }
+  const disposition = res.headers.get("content-disposition") || "";
+  const match = /filename="?([^";]+)"?/.exec(disposition);
   const url = URL.createObjectURL(await res.blob());
   const link = document.createElement("a");
   link.href = url;
-  link.download = "barney-export.csv";
+  link.download = match ? match[1] : fallbackName;
   link.click();
   URL.revokeObjectURL(url);
+}
+
+async function downloadCSV() {
+  return downloadFile("/export", "barney-export.csv");
+}
+
+async function uploadBackup(file) {
+  const form = new FormData();
+  form.append("backup", file, file.name || "barney-backup.tar.gz");
+  const res = await authFetch("/backup/import", { method: "POST", body: form });
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (!res.ok) throw failure(res, data);
+  return data;
 }
 
 export const api = {
@@ -126,6 +148,8 @@ export const api = {
   setModel: (provider, model) => request("PUT", "/model", { provider, model }),
   pause: (paused, reason = "operator") => request("PUT", "/pause", { paused, reason }),
   backup: () => request("POST", "/backup", {}),
+  exportBackup: () => downloadFile("/backup/export", "barney-backup.tar.gz"),
+  importBackup: (file) => uploadBackup(file),
   createProject: (name, domain) => request("POST", "/projects", { name, domain }),
   switchProject: (id) => request("POST", `/projects/${id}/activate`, {}),
   updateProject: (id, name, description) => request("PATCH", `/projects/${id}`, { name, description }),

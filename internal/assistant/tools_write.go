@@ -29,6 +29,23 @@ func (a *Agent) registerWriteTools() {
 			Run: a.toolSetICP,
 		},
 		Tool{
+			Name:        "set_product",
+			Description: "Replace the product line (what the operator sells). Makes outreach specific instead of echoing signals.",
+			Schema: object(map[string]any{
+				"text": map[string]any{"type": "string", "description": "One-line description of the product/service sold"},
+			}, "text"),
+			Run: a.toolSetProduct,
+		},
+		Tool{
+			Name:        "update_project",
+			Description: "Update the active project's display name and/or description.",
+			Schema: object(map[string]any{
+				"name":        map[string]any{"type": "string"},
+				"description": map[string]any{"type": "string"},
+			}),
+			Run: a.toolUpdateProject,
+		},
+		Tool{
 			Name:        "set_offers",
 			Description: "Replace the offer list. Each offer needs name, angle, signal, proof and cta; toggle run state with 'on'.",
 			Schema: object(map[string]any{
@@ -168,6 +185,83 @@ func (a *Agent) toolSetICP(ctx context.Context, tc ToolContext, input json.RawMe
 	return ToolResult{
 		Content: fmt.Sprintf("ICP saved. Changes: %s", strings.Join(orNone(changed), "; ")),
 		Chips:   []string{"ICP updated"},
+		UndoID:  undoID,
+		Changed: changed,
+	}, nil
+}
+
+func (a *Agent) toolSetProduct(ctx context.Context, tc ToolContext, input json.RawMessage) (ToolResult, error) {
+	var in struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return ToolResult{}, fmt.Errorf("invalid product: %w", err)
+	}
+	text := strings.TrimSpace(in.Text)
+	if text == "" {
+		return ToolResult{}, fmt.Errorf("product text required")
+	}
+	old := ""
+	if raw, err := a.Store.SettingsRaw(ctx, "product"); err == nil && raw != "" {
+		_ = json.Unmarshal([]byte(raw), &old)
+	}
+	undoID, err := a.Store.RecordUndo(ctx, tc.MessageID, "product", "product", old)
+	if err != nil {
+		return ToolResult{}, err
+	}
+	if err := a.Svc.SetProduct(ctx, text); err != nil {
+		return ToolResult{}, err
+	}
+	return ToolResult{
+		Content: "Product line updated: " + text,
+		Chips:   []string{"product updated"},
+		UndoID:  undoID,
+		Changed: []string{fmt.Sprintf("product %q → %q", old, text)},
+	}, nil
+}
+
+func (a *Agent) toolUpdateProject(ctx context.Context, tc ToolContext, input json.RawMessage) (ToolResult, error) {
+	var in struct {
+		Name        *string `json:"name"`
+		Description *string `json:"description"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return ToolResult{}, fmt.Errorf("invalid project: %w", err)
+	}
+	if in.Name == nil && in.Description == nil {
+		return ToolResult{}, fmt.Errorf("name or description required")
+	}
+	project, err := a.Store.ActiveProject(ctx)
+	if err != nil {
+		return ToolResult{}, err
+	}
+	name, description := project.Name, project.Description
+	if in.Name != nil {
+		name = strings.TrimSpace(*in.Name)
+		if name == "" {
+			return ToolResult{}, fmt.Errorf("project name cannot be empty")
+		}
+	}
+	if in.Description != nil {
+		description = strings.TrimSpace(*in.Description)
+	}
+	undoID, err := a.Store.RecordUndo(ctx, tc.MessageID, "project", project.ID, project)
+	if err != nil {
+		return ToolResult{}, err
+	}
+	if _, err := a.Store.UpdateProject(ctx, project.ID, name, description); err != nil {
+		return ToolResult{}, err
+	}
+	changed := []string{}
+	if name != project.Name {
+		changed = append(changed, fmt.Sprintf("name %q → %q", project.Name, name))
+	}
+	if description != project.Description {
+		changed = append(changed, fmt.Sprintf("description updated (%d chars)", len(description)))
+	}
+	return ToolResult{
+		Content: "Project updated. Changes: " + strings.Join(orNone(changed), "; "),
+		Chips:   []string{"project updated"},
 		UndoID:  undoID,
 		Changed: changed,
 	}, nil

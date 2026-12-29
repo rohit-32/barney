@@ -173,6 +173,8 @@ func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agen
 	g.DELETE("/chat/thread", s.handleChatClear)
 	g.POST("/chat/undo/:id", s.handleChatUndo)
 	g.POST("/backup", s.handleBackup)
+	g.GET("/backup/export", s.handleBackupExport)
+	g.POST("/backup/import", s.handleBackupImport)
 	g.GET("/export", s.handleExport)
 	return e, s
 }
@@ -1025,6 +1027,75 @@ func (s *Server) handleBackup(c *echo.Context) error {
 		return bad(c, http.StatusInternalServerError, err.Error())
 	}
 	return c.JSON(http.StatusOK, map[string]any{"ok": true, "path": path})
+}
+
+func (s *Server) handleBackupExport(c *echo.Context) error {
+	ctx := c.Request().Context()
+	tmp, err := os.CreateTemp("", "barney-backup-*.tar.gz")
+	if err != nil {
+		return bad(c, http.StatusInternalServerError, err.Error())
+	}
+	path := tmp.Name()
+	defer os.Remove(path)
+	if err := s.Store.ExportBackup(ctx, tmp); err != nil {
+		_ = tmp.Close()
+		return bad(c, http.StatusInternalServerError, err.Error())
+	}
+	if err := tmp.Close(); err != nil {
+		return bad(c, http.StatusInternalServerError, err.Error())
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return bad(c, http.StatusInternalServerError, err.Error())
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return bad(c, http.StatusInternalServerError, err.Error())
+	}
+	filename := "barney-backup-" + s.now().Format("20060102-150405") + ".tar.gz"
+	c.Response().Header().Set("Content-Type", "application/gzip")
+	c.Response().Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	c.Response().Header().Set("Content-Length", fmt.Sprintf("%d", info.Size()))
+	c.Response().Header().Set("Cache-Control", "no-store")
+	c.Response().WriteHeader(http.StatusOK)
+	_, err = io.Copy(c.Response(), f)
+	return err
+}
+
+func (s *Server) handleBackupImport(c *echo.Context) error {
+	ctx := c.Request().Context()
+	r := c.Request()
+	r.Body = http.MaxBytesReader(c.Response(), r.Body, store.MaxBackupUploadBytes)
+	fh, err := c.FormFile("backup")
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return bad(c, http.StatusRequestEntityTooLarge, "backup file too large")
+		}
+		return bad(c, http.StatusBadRequest, `upload a backup archive in the "backup" field`)
+	}
+	if fh.Size > store.MaxBackupUploadBytes {
+		return bad(c, http.StatusRequestEntityTooLarge, "backup file too large")
+	}
+	f, err := fh.Open()
+	if err != nil {
+		return bad(c, http.StatusBadRequest, err.Error())
+	}
+	defer f.Close()
+	result, err := s.Store.RestoreBackup(ctx, f)
+	if err != nil {
+		if errors.Is(err, store.ErrInvalidBackup) {
+			return bad(c, http.StatusBadRequest, err.Error())
+		}
+		return bad(c, http.StatusInternalServerError, err.Error())
+	}
+	s.Store.AddEvent(ctx, "backup", fmt.Sprintf("backup imported · %d projects restored", result.Projects), false)
+	return c.JSON(http.StatusOK, map[string]any{
+		"ok":                true,
+		"projects":          result.Projects,
+		"pre_import_backup": result.PreImportBackup,
+	})
 }
 
 func (s *Server) handleExport(c *echo.Context) error {

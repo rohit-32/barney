@@ -16,6 +16,10 @@
     font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   }
   * { box-sizing: border-box; }
+  * { scrollbar-width: thin; scrollbar-color: var(--accent) transparent; }
+  ::-webkit-scrollbar { width: 1px; height: 1px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--accent); border-radius: 1px; }
   html, body { height: 100%; }
   body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.45; }
   button, input, select, textarea { font: inherit; color: inherit; }

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Btn } from "./ui";
 import { api } from "./api";
 import { useApp } from "./ctx";
@@ -14,6 +15,9 @@ const TABS = [
 
 export function Settings() {
   const { S, act, openModal, toast } = useApp();
+  const queryClient = useQueryClient();
+  const backupInput = useRef(null);
+  const [importing, setImporting] = useState(false);
   const [tab, setTab] = useState("general");
   const [product, setProduct] = useState(S.product || "");
   const [rules, setRules] = useState({ ...S.sending });
@@ -59,6 +63,32 @@ export function Settings() {
       toast("Export downloaded");
     } catch (err) {
       toast(err.message);
+    }
+  };
+  const exportBackup = async () => {
+    try {
+      await api.exportBackup();
+      toast("Backup archive downloaded");
+    } catch (err) {
+      toast(err.message);
+    }
+  };
+  const importBackup = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = "";
+    if (!window.confirm("Import this backup? This replaces ALL projects, settings, mailboxes and secrets. A safety snapshot of the current server data is saved first.")) return;
+    setImporting(true);
+    try {
+      const result = await api.importBackup(file);
+      queryClient.invalidateQueries({ queryKey: ["state"] });
+      queryClient.invalidateQueries({ queryKey: ["chat"] });
+      toast(`Backup restored · ${result.projects} projects · reloading`);
+      setTimeout(() => window.location.reload(), 700);
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      setImporting(false);
     }
   };
   const testIntegration = (i) => {
@@ -286,6 +316,26 @@ export function Settings() {
                 <Btn className="btn sm" onClick={() => act({ path: "/backup", message: "Backup written to data/backups/" })}>Backup now</Btn>
               </div>
               <div className="tiny muted" style={{ marginTop: ".6rem" }}>Local SQLite · backups land in data/backups/</div>
+            </div>
+
+            <h2 className="sec" style={{ marginTop: "1rem" }}>Backup &amp; restore <span className="n">full archive</span></h2>
+            <div className="card pad">
+              <p className="small muted" style={{ marginTop: 0 }}>
+                Export every project, setting, mailbox and encrypted credential in one archive.
+                Importing replaces all current data; a pre-import snapshot is saved under <code>data/backups/</code>.
+              </p>
+              <div className="rowline" style={{ gap: ".5rem", marginTop: ".5rem" }}>
+                <Btn className="btn sm primary" onClick={exportBackup}>Export backup</Btn>
+                <Btn className="btn sm" loading={importing} onClick={() => backupInput.current?.click()}>
+                  {importing ? "Importing…" : "Import backup"}
+                </Btn>
+                <input ref={backupInput} type="file" accept=".tar.gz,.tgz,application/gzip,application/x-gzip"
+                  style={{ display: "none" }} onChange={importBackup} />
+              </div>
+              <div className="tiny muted" style={{ marginTop: ".6rem" }}>
+                The archive contains encrypted secrets and the key needed to restore them — store it securely.
+                Imports force a fresh login and keep this install's <code>BARNEY_MASTER_KEY</code> unchanged.
+              </div>
             </div>
           </div>
         </div>
