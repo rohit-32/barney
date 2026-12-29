@@ -75,11 +75,11 @@ Dokploy runs `docker stack deploy --prune --with-registry-auth`, so private
 GHCR pulls work once a registry is configured.
 
 GitHub Actions deploys automatically after a successful image publish on
-`main` or a `v*` tag. Configure repository variables
-`DOKPLOY_STACK_APPLICATION_ID` and `DEPLOY_API_KEY` (secret or variable;
-optional `DOKPLOY_URL`, default `https://d.tempmailmail.com`), then trigger a
-deploy-only run manually from **Actions → Publish container image → Run
-workflow → deploy_only**, or with
+`main` or a `v*` tag. Configure repository secrets
+`DOKPLOY_STACK_APPLICATION_ID` and `DEPLOY_API_KEY` (and optional
+repository variable `DOKPLOY_URL`, default `https://d.outworldconcepts.com`), then
+trigger a deploy-only run manually from **Actions → Publish container image →
+Run workflow → deploy_only**, or with
 `gh workflow run publish.yml -f deploy_only=true`. Data lives in the `barney-data`
 volume. The service joins Dokploy's external `dokploy-network` so Traefik can
 reach port 8181. For plain Docker Swarm without Dokploy, create that network
