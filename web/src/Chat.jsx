@@ -89,7 +89,9 @@ export default function Chat() {
   }
 
   return (
-    <aside className="chat">
+    <>
+      <div className="chat-backdrop" onClick={() => setOpen(false)} aria-hidden="true" />
+      <aside className="chat">
       <header>
         <b>Assistant</b>
         <span className="tiny muted" title="The assistant only sees this project">
@@ -153,6 +155,7 @@ export default function Chat() {
           </div>
         </>
       )}
-    </aside>
+      </aside>
+    </>
   );
 }

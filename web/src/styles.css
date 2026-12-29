@@ -257,6 +257,9 @@
 .chat-fab-label { letter-spacing: .01em; }
 @media (max-width: 620px) { .chat-fab-label { display: none; } .chat-fab { padding: .75rem; } }
 
+/* Click outside the assistant panel closes it. */
+.chat-backdrop { position: fixed; inset: 0; z-index: 39; background: rgba(0,0,0,.16); }
+
 /* Full-height side panel; 50% wider than the original 380px bubble. */
 .chat {
   position: fixed; right: 0; top: 0; bottom: 0; z-index: 40;
