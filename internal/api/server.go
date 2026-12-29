@@ -121,6 +121,20 @@ func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agen
 		c.Response().Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		return c.Blob(http.StatusOK, contentType, body)
 	})
+	serveRootAsset := func(c *echo.Context, name string) error {
+		body, err := web.Dist.ReadFile("dist/" + name)
+		if err != nil {
+			return c.NoContent(http.StatusNotFound)
+		}
+		contentType := mime.TypeByExtension(path.Ext(name))
+		if contentType == "" {
+			contentType = "application/octet-stream"
+		}
+		c.Response().Header().Set("Cache-Control", "public, max-age=3600")
+		return c.Blob(http.StatusOK, contentType, body)
+	}
+	e.GET("/favicon.svg", func(c *echo.Context) error { return serveRootAsset(c, "favicon.svg") })
+	e.GET("/logo.svg", func(c *echo.Context) error { return serveRootAsset(c, "logo.svg") })
 	g := e.Group("/api/v1")
 	g.POST("/auth/login", s.handleLogin)
 	g.POST("/auth/refresh", s.handleRefresh)

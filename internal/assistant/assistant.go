@@ -19,8 +19,14 @@ import (
 	"github.com/oc-products/barney/internal/store"
 )
 
-// MaxHops caps tool round-trips per user turn.
-const MaxHops = 6
+// MaxHops caps tool round-trips per user turn; the last hop is forced to a
+// text-only answer so work is never discarded. A soft wall-clock budget keeps
+// multi-hop turns below proxy request timeouts.
+const (
+	MaxHops            = 8
+	chatToolBudget     = 60 * time.Second
+	toolExecutionLimit = 30 * time.Second
+)
 
 // AgentPromptKey is the settings key for the operator-edited base prompt.
 const AgentPromptKey = "agent_prompt"
@@ -167,13 +173,27 @@ func (a *Agent) Ask(ctx context.Context, message, view string) (Reply, error) {
 
 	reply := Reply{}
 	var final llm.Turn
+	started := time.Now()
+	systemPrompt := a.systemPrompt(ctx, view)
 	for hop := 0; hop < MaxHops; hop++ {
-		turn, err := toolClient.CompleteTools(ctx, a.systemPrompt(ctx, view), history, tools)
+		offerTools := tools
+		prompt := systemPrompt
+		forceFinal := hop == MaxHops-1 || (hop > 0 && time.Since(started) >= chatToolBudget)
+		if forceFinal {
+			offerTools = nil
+			prompt += "\nTool calls are disabled for this hop. Answer the operator now using the tool results above."
+		}
+		turn, err := toolClient.CompleteTools(ctx, prompt, history, offerTools)
 		if err != nil {
 			return reply, err
 		}
 		final = turn
 		if len(turn.Calls) == 0 {
+			break
+		}
+		if forceFinal {
+			// Tools were disabled for this hop; ignore any unexpected calls
+			// rather than starting a new unbounded tool round.
 			break
 		}
 		history = append(history, llm.Message{Role: "assistant", Content: turn.Text, ToolCalls: turn.Calls})
@@ -191,7 +211,17 @@ func (a *Agent) Ask(ctx context.Context, message, view string) (Reply, error) {
 
 	content := strings.TrimSpace(final.Text)
 	if content == "" {
-		content = "I could not produce an answer. Try rephrasing, or open the screen you need."
+		var done []string
+		for _, run := range reply.ToolRuns {
+			if run.OK {
+				done = append(done, run.Summary)
+			}
+		}
+		if len(done) > 0 {
+			content = "Done: " + strings.Join(done, " · ") + ". Ask if you want the details."
+		} else {
+			content = "I could not produce an answer. Try rephrasing, or open the screen you need."
+		}
 	}
 	calls := make([]store.ToolCall, 0, len(reply.ToolRuns))
 	for _, run := range reply.ToolRuns {
@@ -237,7 +267,7 @@ func (a *Agent) invoke(ctx context.Context, tc ToolContext, call llm.ToolCall) (
 		if tool.Name != call.Name {
 			continue
 		}
-		runCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		runCtx, cancel := context.WithTimeout(ctx, toolExecutionLimit)
 		defer cancel()
 		result, err := tool.Run(runCtx, tc, call.Input)
 		if err != nil {

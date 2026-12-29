@@ -28,7 +28,7 @@ export default function Login({ onSuccess }) {
     <div className="login-page">
       <form className="card pad login-card" onSubmit={submit}>
         <div className="brand" style={{ padding: 0, marginBottom: ".8rem" }}>
-          <div className="logo">B</div>
+          <img className="logo" src="/logo.svg" alt="Barney" />
           <div><b>Barney</b><span>self-hosted lead engine</span></div>
         </div>
         <h1>Sign in</h1>

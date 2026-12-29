@@ -13,7 +13,7 @@ import (
 func (a *anthropic) CompleteTools(ctx context.Context, system string, history []Message, tools []Tool) (Turn, error) {
 	body := map[string]any{
 		"model":      a.model,
-		"max_tokens": 2000,
+		"max_tokens": 4000,
 		"system":     system,
 		"messages":   anthropicMessages(history),
 	}
@@ -74,17 +74,23 @@ func (a *anthropic) CompleteTools(ctx context.Context, system string, history []
 
 func anthropicMessages(history []Message) []map[string]any {
 	out := make([]map[string]any, 0, len(history))
-	for _, m := range history {
+	for i := 0; i < len(history); i++ {
+		m := history[i]
 		switch m.Role {
 		case "tool":
-			out = append(out, map[string]any{
-				"role": "user",
-				"content": []map[string]any{{
+			// Anthropic requires every tool_result answering one assistant
+			// tool_use turn inside a single user message.
+			blocks := []map[string]any{}
+			for i < len(history) && history[i].Role == "tool" {
+				blocks = append(blocks, map[string]any{
 					"type":        "tool_result",
-					"tool_use_id": m.ToolCallID,
-					"content":     m.Content,
-				}},
-			})
+					"tool_use_id": history[i].ToolCallID,
+					"content":     history[i].Content,
+				})
+				i++
+			}
+			i--
+			out = append(out, map[string]any{"role": "user", "content": blocks})
 		case "assistant":
 			if len(m.ToolCalls) > 0 {
 				blocks := make([]map[string]any, 0, len(m.ToolCalls)+1)

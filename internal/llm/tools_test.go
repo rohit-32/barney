@@ -3,6 +3,9 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -55,6 +58,47 @@ func TestAnthropicMessages(t *testing.T) {
 	blocks, ok := msgs[2]["content"].([]map[string]any)
 	if !ok || len(blocks) != 1 || blocks[0]["type"] != "tool_result" {
 		t.Fatalf("tool result not shaped for anthropic: %+v", msgs[2])
+	}
+}
+
+func TestAnthropicMessagesGroupsToolResults(t *testing.T) {
+	msgs := anthropicMessages([]Message{
+		{Role: "user", Content: "change ICP and offers"},
+		{Role: "assistant", ToolCalls: []ToolCall{
+			{ID: "t1", Name: "set_icp", Input: json.RawMessage(`{"industries":["SaaS"]}`)},
+			{ID: "t2", Name: "set_offers", Input: json.RawMessage(`{"offers":[]}`)},
+		}},
+		{Role: "tool", ToolCallID: "t1", Content: `{"ok":true}`},
+		{Role: "tool", ToolCallID: "t2", Content: `{"ok":true}`},
+	})
+	if len(msgs) != 3 {
+		t.Fatalf("want 3 messages (tool results grouped), got %d", len(msgs))
+	}
+	blocks, ok := msgs[2]["content"].([]map[string]any)
+	if !ok || len(blocks) != 2 || blocks[0]["tool_use_id"] != "t1" || blocks[1]["tool_use_id"] != "t2" {
+		t.Fatalf("tool results not grouped: %+v", msgs[2])
+	}
+}
+
+func TestCompleteToolsUsesReasoningBudget(t *testing.T) {
+	var captured map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &captured)
+		w.Header().Set("content-type", "application/json")
+		_, _ = io.WriteString(w, `{"content":[{"type":"text","text":"ok"}]}`)
+	}))
+	defer srv.Close()
+	c := &anthropic{provider: "test", key: "k", model: "m", base: srv.URL, http: srv.Client()}
+	turn, err := c.CompleteTools(context.Background(), "sys", []Message{{Role: "user", Content: "hi"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if turn.Text != "ok" {
+		t.Fatalf("text = %q", turn.Text)
+	}
+	if maxTokens, _ := captured["max_tokens"].(float64); maxTokens < 4000 {
+		t.Fatalf("max_tokens = %v, want at least 4000", captured["max_tokens"])
 	}
 }
 

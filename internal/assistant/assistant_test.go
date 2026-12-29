@@ -122,6 +122,47 @@ func TestAskWritesProductAndProjectWithUndo(t *testing.T) {
 	}
 }
 
+type toolLoopClient struct {
+	calls       int
+	noToolsSeen bool
+}
+
+func (c *toolLoopClient) Complete(context.Context, string, string) (string, error) {
+	return "text", nil
+}
+func (c *toolLoopClient) Name() string { return "loop" }
+func (c *toolLoopClient) CompleteTools(_ context.Context, _ string, _ []llm.Message, tools []llm.Tool) (llm.Turn, error) {
+	c.calls++
+	if len(tools) == 0 {
+		c.noToolsSeen = true
+		return llm.Turn{Text: "Final summary from tool results."}, nil
+	}
+	return llm.Turn{Calls: []llm.ToolCall{{ID: "t1", Name: "get_state", Input: json.RawMessage(`{}`)}}}, nil
+}
+
+func TestAskForcesFinalAnswerAfterLoopBudget(t *testing.T) {
+	ctx := context.Background()
+	a, _ := testAssistant(t, nil)
+	loop := &toolLoopClient{}
+	a.Model = loop
+	reply, err := a.Ask(ctx, "keep looping", "setup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !loop.noToolsSeen {
+		t.Fatal("final hop must disable tools to force an answer")
+	}
+	if loop.calls != MaxHops {
+		t.Fatalf("calls = %d, want %d", loop.calls, MaxHops)
+	}
+	if reply.Message.Content != "Final summary from tool results." {
+		t.Fatalf("content = %q", reply.Message.Content)
+	}
+	if len(reply.ToolRuns) != MaxHops-1 {
+		t.Fatalf("tool runs = %d, want %d", len(reply.ToolRuns), MaxHops-1)
+	}
+}
+
 func TestAskRejectsUnknownToolAndStops(t *testing.T) {
 	ctx := context.Background()
 	a, _ := testAssistant(t, []llm.Turn{

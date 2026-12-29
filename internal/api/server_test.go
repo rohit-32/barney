@@ -84,6 +84,21 @@ func TestEmptyStateIsZeroed(t *testing.T) {
 	}
 }
 
+func TestStaticFaviconAndLogo(t *testing.T) {
+	_, h, _ := testServer(t)
+	for _, path := range []string{"/favicon.svg", "/logo.svg"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s = %d", path, rec.Code)
+		}
+		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "image/svg+xml") {
+			t.Fatalf("%s content-type = %q", path, ct)
+		}
+	}
+}
+
 func TestBackupExportImportEndpoints(t *testing.T) {
 	srv, h, token := testServer(t)
 	ctx := context.Background()

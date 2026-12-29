@@ -154,7 +154,7 @@ export default function App() {
       <div className="app">
         <aside className="side">
           <div className="brand">
-            <div className="logo">B</div>
+            <img className="logo" src="/logo.svg" alt="Barney" />
             <div><b>Barney</b><span>self-hosted lead engine</span></div>
           </div>
           <div className="project">

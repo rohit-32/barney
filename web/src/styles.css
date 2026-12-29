@@ -31,7 +31,7 @@
   /* ---------- sidebar ---------- */
   .side { border-right: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; }
   .brand { padding: 1rem 1rem .7rem; display: flex; align-items: center; gap: .55rem; }
-  .logo { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); display: grid; place-items: center; color: #fff; font-weight: 700; font-size: .8rem; }
+  .logo { width: 26px; height: 26px; border-radius: 7px; display: block; }
   .brand b { font-size: .95rem; letter-spacing: -.01em; }
   .brand span { color: var(--muted); font-size: .68rem; display: block; }
   .project { margin: 0 .7rem .8rem; border: 1px solid var(--border); border-radius: 8px; padding: .55rem .6rem; font-size: .8rem; }
