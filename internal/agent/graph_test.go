@@ -45,8 +45,7 @@ func TestDiscoverNodeWithFakeSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Pin the clock: the default guards keep quiet hours 22:00-07:00, and this
-	// test asserts discovery, which any real wall clock could suppress.
+	// Pin the clock midday so the test does not depend on wall-clock time.
 	a.Now = func() time.Time { return time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC) }
 	state, err := a.Run(ctx)
 	if err != nil {
@@ -334,5 +333,23 @@ func TestQueuedDiscoveryNotStarvedByPoll(t *testing.T) {
 	}
 	if state.Action != ActionPoll {
 		t.Fatalf("poll should resume after discovery, got %s (%s)", state.Action, state.Reason)
+	}
+}
+
+// TestQuietHoursOnlyStopSends: quiet hours belong to the sending rules; they
+// must not block discovery or inbox work overnight.
+func TestQuietHoursOnlyStopSends(t *testing.T) {
+	search := &fakeSearch{results: []SearchResult{{Title: "Acme — payments", Link: "https://www.acme.com/about"}}}
+	ctx, st, a := discoverTestAgent(t, search)
+	a.Now = func() time.Time { return time.Date(2026, 3, 2, 23, 30, 0, 0, time.UTC) }
+	if _, err := st.EnqueueJob(ctx, "discover", "", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := a.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Action != ActionDiscover {
+		t.Fatalf("quiet hours must not block discovery, got %s (%s)", state.Action, state.Reason)
 	}
 }

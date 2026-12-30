@@ -70,10 +70,7 @@ func (a *Agent) decide(ctx context.Context, s *State) (*State, error) {
 	case s.Paused:
 		s.Action = ActionIdle
 		s.Reason = "paused by the operator"
-	case s.Quiet:
-		s.Action = ActionIdle
-		s.Reason = "quiet hours"
-	case s.Due > 0:
+	case s.Due > 0 && !s.Quiet:
 		s.Action = ActionSend
 	// Poll is due every heartbeat whenever mailboxes exist (heartbeat is
 	// longer than the 5-minute freshness window). Give other waiting work the
