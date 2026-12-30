@@ -1,5 +1,15 @@
 const BASE = "/api/v1";
 
+function withQuery(path, params) {
+  const qs = new URLSearchParams();
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value === "" || value === null || value === undefined || value === false) return;
+    qs.set(key, String(value));
+  });
+  const encoded = qs.toString();
+  return encoded ? `${path}?${encoded}` : path;
+}
+
 let accessToken = null;
 let refreshing = null;
 
@@ -150,6 +160,8 @@ export const api = {
   backup: () => request("POST", "/backup", {}),
   exportBackup: () => downloadFile("/backup/export", "barney-backup.tar.gz"),
   importBackup: (file) => uploadBackup(file),
+  logs: (params) => request("GET", withQuery("/admin/logs", params)),
+  exportLogs: (params) => downloadFile(withQuery("/admin/logs/export", params), "barney-logs.csv"),
   createProject: (name, domain) => request("POST", "/projects", { name, domain }),
   switchProject: (id) => request("POST", `/projects/${id}/activate`, {}),
   updateProject: (id, name, description) => request("PATCH", `/projects/${id}`, { name, description }),

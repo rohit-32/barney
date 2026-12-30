@@ -9,12 +9,24 @@ import (
 	"time"
 
 	"github.com/oc-products/barney/internal/domain"
+	"github.com/oc-products/barney/internal/logs"
 )
 
-// AddEvent appends to the audit trail.
+// AddEvent appends to the audit trail and mirrors it into the shared admin log.
 func (s *Store) AddEvent(ctx context.Context, kind, text string, needsYou bool) {
 	_, _ = s.DB.ExecContext(ctx, `INSERT INTO events(kind, text, needs_you, created_at) VALUES(?,?,?,?)`,
 		kind, text, boolInt(needsYou), stamp(s.now()))
+	if s.Logs == nil {
+		return
+	}
+	projectID := s.projectID
+	if projectID == "" && s.Registry != nil {
+		_ = s.Registry.QueryRowContext(ctx, `SELECT id FROM projects ORDER BY active DESC, created_at LIMIT 1`).Scan(&projectID)
+	}
+	_ = s.Logs.Add(ctx, logs.Row{
+		Level: "info", Source: "audit", Event: kind, Message: text,
+		ProjectID: projectID, NeedsYou: needsYou,
+	})
 }
 
 // RecentEvents returns the newest events first.
@@ -94,6 +106,8 @@ func (s *Store) ClaimJob(ctx context.Context, kind string) (Job, bool, error) {
 	now := s.now()
 	nowStamp := stamp(now)
 	deadLettered := false
+	deadID := ""
+	deadAttempts := 0
 	for {
 		var j Job
 		err := tx.QueryRowContext(ctx, `SELECT id, kind, subject_id, status, run_at, attempts, lease_until, last_error, created_at
@@ -106,6 +120,7 @@ func (s *Store) ClaimJob(ctx context.Context, kind string) (Job, bool, error) {
 				if err := tx.Commit(); err != nil {
 					return Job{}, false, err
 				}
+				s.warnJob("job dead-lettered", "job.dead", deadID, "", deadAttempts, nil)
 			}
 			return Job{}, false, nil
 		}
@@ -119,6 +134,8 @@ func (s *Store) ClaimJob(ctx context.Context, kind string) (Job, bool, error) {
 				return Job{}, false, err
 			}
 			deadLettered = true
+			deadID = j.ID
+			deadAttempts = j.Attempts
 			continue
 		}
 		lease := stamp(now.Add(JobLease))
@@ -131,6 +148,9 @@ func (s *Store) ClaimJob(ctx context.Context, kind string) (Job, bool, error) {
 		}
 		if err := tx.Commit(); err != nil {
 			return Job{}, false, err
+		}
+		if deadLettered {
+			s.warnJob("job dead-lettered", "job.dead", deadID, "", deadAttempts, nil)
 		}
 		j.Status = "running"
 		j.Attempts++
@@ -150,8 +170,8 @@ func (s *Store) FinishJob(ctx context.Context, id string, jobErr error) error {
 	}
 	defer tx.Rollback()
 	var attempts int
-	var status string
-	err = tx.QueryRowContext(ctx, `SELECT attempts, status FROM jobs WHERE id = ?`, id).Scan(&attempts, &status)
+	var status, kind string
+	err = tx.QueryRowContext(ctx, `SELECT attempts, status, kind FROM jobs WHERE id = ?`, id).Scan(&attempts, &status, &kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrJobNotFound
 	}
@@ -183,7 +203,31 @@ func (s *Store) FinishJob(ctx context.Context, id string, jobErr error) error {
 	if rows, _ := res.RowsAffected(); rows != 1 {
 		return fmt.Errorf("%w: job %s changed underfoot", ErrJobNotRunning, id)
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if jobErr != nil {
+		event := "job.retry"
+		if attempts >= MaxJobAttempts {
+			event = "job.dead"
+		}
+		s.warnJob("job failed", event, id, kind, attempts, jobErr)
+	}
+	return nil
+}
+
+func (s *Store) warnJob(msg, event, jobID, kind string, attempts int, jobErr error) {
+	if s.log == nil {
+		return
+	}
+	args := []any{"source", "worker", "event", event, "job", jobID, "kind", kind, "attempts", attempts}
+	if s.projectID != "" {
+		args = append(args, "project_id", s.projectID)
+	}
+	if jobErr != nil {
+		args = append(args, "error", truncateJobError(jobErr.Error()))
+	}
+	s.log.Warn(msg, args...)
 }
 
 func truncateJobError(msg string) string {

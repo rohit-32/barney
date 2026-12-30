@@ -26,6 +26,7 @@ import (
 	"github.com/oc-products/barney/internal/domain"
 	"github.com/oc-products/barney/internal/enrich"
 	"github.com/oc-products/barney/internal/llm"
+	"github.com/oc-products/barney/internal/logs"
 	"github.com/oc-products/barney/internal/mail"
 	"github.com/oc-products/barney/internal/service"
 	"github.com/oc-products/barney/internal/store"
@@ -37,6 +38,7 @@ import (
 type Server struct {
 	Log   *slog.Logger
 	Store *store.Store
+	Logs  *logs.Store
 	Agent *agent.Agent
 	Svc   *service.Service
 	LLM   llm.Client
@@ -78,7 +80,7 @@ func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agen
 	}
 	svc.Trigger = trigger
 	s := &Server{
-		Log: log, Store: st, Agent: ag, Svc: svc, LLM: model, Mail: mailSvc, Enrich: enrichClient,
+		Log: log, Store: st, Logs: st.Logs, Agent: ag, Svc: svc, LLM: model, Mail: mailSvc, Enrich: enrichClient,
 		Auth: authMgr, HTTP: agent.SafeClient(), Trigger: trigger,
 		Now: func() time.Time { return time.Now().UTC() },
 	}
@@ -86,7 +88,7 @@ func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agen
 	e.Use(
 		middleware.Recover(),
 		middleware.RequestID(),
-		middleware.RequestLogger(),
+		s.requestLogger(),
 		middleware.BodyLimit(2<<20),
 		middleware.CORSWithConfig(middleware.CORSConfig{AllowOrigins: []string{"*"}}),
 	)
@@ -145,6 +147,8 @@ func New(log *slog.Logger, st *store.Store, svc *service.Service, ag *agent.Agen
 	g = g.Group("", s.requireAuth)
 	g.GET("/auth/me", s.handleMe)
 	g.GET("/ui/state", s.handleState)
+	g.GET("/admin/logs", s.handleLogs)
+	g.GET("/admin/logs/export", s.handleLogsExport)
 	g.POST("/setup/analyse", s.handleAnalyse)
 	g.POST("/setup/apply", s.handleApply)
 	g.POST("/setup/complete", s.handleComplete)

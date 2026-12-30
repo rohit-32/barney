@@ -219,6 +219,9 @@ func (a *Agent) Ask(ctx context.Context, message, view string) (Reply, error) {
 		}
 		turn, err := toolClient.CompleteTools(ctx, prompt, history, offerTools)
 		if err != nil {
+			if a.Log != nil {
+				a.Log.Warn("assistant model call failed", "source", "assistant", "event", "assistant.model", "error", err)
+			}
 			return reply, err
 		}
 		final = turn
@@ -297,6 +300,7 @@ func (a *Agent) history(ctx context.Context) ([]llm.Message, error) {
 // invoke runs one tool call, enforcing availability and the read-only audit.
 func (a *Agent) invoke(ctx context.Context, tc ToolContext, call llm.ToolCall) (ToolResult, ToolRun) {
 	run := ToolRun{Name: call.Name}
+	started := time.Now()
 	for _, tool := range a.Tools {
 		if tool.Name != call.Name {
 			continue
@@ -307,15 +311,34 @@ func (a *Agent) invoke(ctx context.Context, tc ToolContext, call llm.ToolCall) (
 		if err != nil {
 			run.Summary = err.Error()
 			run.OK = false
+			a.logToolRun(call.Name, run, started)
 			return ToolResult{Content: "error: " + err.Error()}, run
 		}
 		run.Summary = firstChip(result.Chips, tool.Name)
 		run.OK = true
 		run.Extra = result.Extra
+		a.logToolRun(call.Name, run, started)
 		return result, run
 	}
 	run.Summary = "unknown tool"
+	a.logToolRun(call.Name, run, started)
 	return ToolResult{Content: "error: unknown tool " + call.Name}, run
+}
+
+func (a *Agent) logToolRun(name string, run ToolRun, started time.Time) {
+	if a.Log == nil {
+		return
+	}
+	attrs := []any{
+		"source", "assistant", "event", "assistant.tool",
+		"tool", name, "ok", run.OK, "summary", run.Summary,
+		"duration_ms", time.Since(started).Milliseconds(),
+	}
+	if run.OK {
+		a.Log.Info("assistant tool", attrs...)
+	} else {
+		a.Log.Warn("assistant tool failed", attrs...)
+	}
 }
 
 func firstChip(chips []string, fallback string) string {

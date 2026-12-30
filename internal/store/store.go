@@ -22,6 +22,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/oc-products/barney/internal/domain"
+	"github.com/oc-products/barney/internal/logs"
 )
 
 //go:embed schema.sql registry.sql
@@ -54,7 +55,10 @@ type Store struct {
 	Registry *sql.DB
 	// Path is the registry database file.
 	Path string
+	// Logs is the shared admin log store; nil keeps logging stdout-only.
+	Logs *logs.Store
 
+	projectID    string // set on ProjectStore children for audit rows
 	registryPath string
 	workspaceDB  *sql.DB // nil when the active project shares the registry file
 	// ownsRegistry is false for child stores made by ProjectStore: they share

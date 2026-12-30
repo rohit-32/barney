@@ -9,6 +9,8 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -25,6 +27,7 @@ import (
 	"github.com/oc-products/barney/internal/dataforseo"
 	"github.com/oc-products/barney/internal/enrich"
 	"github.com/oc-products/barney/internal/llm"
+	"github.com/oc-products/barney/internal/logs"
 	"github.com/oc-products/barney/internal/mail"
 	"github.com/oc-products/barney/internal/service"
 	"github.com/oc-products/barney/internal/store"
@@ -75,6 +78,21 @@ func heartbeat() time.Duration {
 	return time.Duration(minutes) * time.Minute
 }
 
+func logRetention() (time.Duration, int) {
+	days, rows := 14, 200000
+	if raw := env("BARNEY_LOG_RETENTION_DAYS"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed >= 0 {
+			days = parsed
+		}
+	}
+	if raw := env("BARNEY_LOG_MAX_ROWS"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			rows = parsed
+		}
+	}
+	return time.Duration(days) * 24 * time.Hour, rows
+}
+
 func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
@@ -93,6 +111,16 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	logStore, logsErr := logs.Open(filepath.Join(filepath.Dir(cfg.DBPath), "logs.db"))
+	if logsErr != nil {
+		log.Warn("admin log store unavailable; logging to stdout only", "error", logsErr)
+	} else {
+		defer logStore.Close()
+		log = slog.New(logs.NewHandler(logStore, slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})))
+		retention, maxRows := logRetention()
+		logStore.StartPrune(ctx, retention, maxRows)
+	}
 
 	// Binding beyond loopback exposes the (authenticated) API beyond this
 	// machine. That is the intended deployment behind a TLS-terminating
@@ -116,6 +144,9 @@ func main() {
 		os.Exit(1)
 	}
 	defer st.Close()
+	if logStore != nil {
+		st.Logs = logStore
+	}
 
 	model := llm.NewSwitch(modelClient(ctx, st))
 	// Provider clients are hot-swappable (same pattern as llm.Switch): keys
@@ -158,17 +189,18 @@ func main() {
 		for _, project := range projects {
 			projectStore, err := st.ProjectStore(ctx, project.ID)
 			if err != nil {
-				log.Warn("agent project open", "project", project.Name, "error", err)
+				log.Warn("agent project open", "source", "worker", "event", "worker.project_open", "project_id", project.ID, "project", project.Name, "error", err)
 				continue
 			}
+			started := time.Now()
 			state, err := ag.RunWith(ctx, projectStore)
 			_ = projectStore.Close()
 			if err != nil {
-				log.Warn("agent run", "project", project.Name, "error", err)
+				log.Warn("agent run", "source", "worker", "event", "worker.run", "project_id", project.ID, "project", project.Name, "error", err, "duration_ms", time.Since(started).Milliseconds())
 				continue
 			}
 			if state != nil && !state.Paused {
-				log.Info("agent run", "project", project.Name, "action", state.Action, "reason", state.Reason)
+				log.Info("agent run", "source", "worker", "event", "worker.run", "project_id", project.ID, "project", project.Name, "action", state.Action, "reason", state.Reason, "result", state.Result, "duration_ms", time.Since(started).Milliseconds())
 			}
 		}
 	}

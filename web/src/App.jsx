@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { AppCtx } from "./ctx";
 import { Inbox, Leads, Outbox, Sequences, Setup, Signals, Today, discoveryActive } from "./views";
+import { Logs } from "./logs.jsx";
 import { Settings } from "./settings";
 import { ModalRoot } from "./modals";
 import Login from "./Login.jsx";
@@ -26,12 +27,13 @@ const TITLES = {
   outbox: ["Outbox", (s) => `${s.outbox.filter((o) => o.status === "draft").length} awaiting approval`],
   inbox: ["Inbox", (s) => `${s.convos.length} conversations · ${s.needsYou} need you`],
   signals: ["Signals", (s) => `${s.signals.filter((x) => x.status === "confirmed").length} confirmed · ${s.signals.filter((x) => x.status === "proposed").length} proposed`],
+  logs: ["Logs", () => "Every request, worker run and audit event"],
   settings: ["Settings", () => "Integrations, mailboxes, sending rules"]
 };
 
 const VIEWS = {
   today: Today, setup: Setup, leads: Leads, sequences: Sequences,
-  outbox: Outbox, inbox: Inbox, signals: Signals, settings: Settings
+  outbox: Outbox, inbox: Inbox, signals: Signals, logs: Logs, settings: Settings
 };
 
 export default function App() {
@@ -194,6 +196,7 @@ export default function App() {
             })}
             <div className="grp">Config</div>
             <Btn className={view === "settings" ? "active" : ""} onClick={() => setView("settings")}><span className="ico">⚙</span>Settings</Btn>
+            <Btn className={view === "logs" ? "active" : ""} onClick={() => setView("logs")}><span className="ico">▤</span>Logs</Btn>
             <Btn className={view === "setup" ? "active" : ""} onClick={() => setView("setup")}><span className="ico">✦</span>Setup guide</Btn>
           </nav>
           <div className="sidefoot">

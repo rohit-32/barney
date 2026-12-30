@@ -26,15 +26,20 @@ func (s *Server) handleLogin(c *echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return bad(c, http.StatusBadRequest, "invalid json")
 	}
-	signed, err := s.Auth.Login(c.Request().Context(), strings.TrimSpace(req.Username), req.Password, c.RealIP())
+	username := strings.TrimSpace(req.Username)
+	signed, err := s.Auth.Login(c.Request().Context(), username, req.Password, c.RealIP())
 	switch {
 	case errors.Is(err, auth.ErrRateLimited):
+		s.Log.Warn("login rate limited", "source", "auth", "event", "auth.login.rate_limited", "actor", username, "remote_ip", c.RealIP())
 		return bad(c, http.StatusTooManyRequests, err.Error())
 	case errors.Is(err, auth.ErrInvalidCredentials):
+		s.Log.Warn("login failed", "source", "auth", "event", "auth.login.failed", "actor", username, "remote_ip", c.RealIP())
 		return bad(c, http.StatusUnauthorized, "invalid username or password")
 	case err != nil:
+		s.Log.Error("login error", "source", "auth", "event", "auth.login.error", "actor", username, "remote_ip", c.RealIP(), "error", err)
 		return bad(c, http.StatusInternalServerError, err.Error())
 	}
+	s.Log.Info("login succeeded", "source", "auth", "event", "auth.login.ok", "actor", signed.Username, "remote_ip", c.RealIP())
 	s.setRefreshCookie(c, signed.Refresh)
 	return c.JSON(http.StatusOK, signed)
 }
@@ -49,6 +54,7 @@ func (s *Server) handleRefresh(c *echo.Context) error {
 	}
 	signed, err := s.Auth.Refresh(c.Request().Context(), cookie.Value)
 	if err != nil {
+		s.Log.Warn("refresh failed", "source", "auth", "event", "auth.refresh.failed", "remote_ip", c.RealIP())
 		s.clearRefreshCookie(c)
 		return bad(c, http.StatusUnauthorized, "session expired")
 	}
@@ -62,6 +68,7 @@ func (s *Server) handleLogout(c *echo.Context) error {
 			s.Auth.Logout(c.Request().Context(), cookie.Value)
 		}
 	}
+	s.Log.Info("logout", "source", "auth", "event", "auth.logout", "remote_ip", c.RealIP())
 	s.clearRefreshCookie(c)
 	return c.JSON(http.StatusOK, map[string]any{"ok": true})
 }
@@ -76,10 +83,12 @@ func (s *Server) requireAuth(next echo.HandlerFunc) echo.HandlerFunc {
 		header := c.Request().Header.Get("Authorization")
 		token := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
 		if header == "" || token == "" || s.Auth == nil {
+			s.Log.Warn("unauthorized request", "source", "auth", "event", "auth.unauthorized", "method", c.Request().Method, "route", c.Path(), "remote_ip", c.RealIP(), "reason", "missing token")
 			return c.JSON(http.StatusUnauthorized, apiError{Error: "authentication required"})
 		}
 		claims, err := s.Auth.Verify(token)
 		if err != nil {
+			s.Log.Warn("unauthorized request", "source", "auth", "event", "auth.unauthorized", "method", c.Request().Method, "route", c.Path(), "remote_ip", c.RealIP(), "reason", "invalid token")
 			return c.JSON(http.StatusUnauthorized, apiError{Error: "session expired"})
 		}
 		c.Set("auth_sub", claims.Sub)

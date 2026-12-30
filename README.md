@@ -10,6 +10,12 @@ Self-hosted cold-outreach engine. One Go binary:
   own workspace database, so projects never share companies or drafts
 - The dashboard is a **React + TanStack Query** app in `web/`, built by Vite
   and embedded in the binary. Echo serves it at `/`; no runtime Node.
+- **Admin logs** under Config → Logs: API requests, auth events, worker runs,
+  job failures, assistant tool calls and the existing audit trail are stored in
+  `data/logs.db` (shared by API and worker processes) with filters, live tail
+  and CSV export. Retention defaults to 14 days / 200,000 rows
+  (`BARNEY_LOG_RETENTION_DAYS`, `BARNEY_LOG_MAX_ROWS`). Secrets, request bodies,
+  prompts and email bodies are never logged.
 - **Assistant** dock on every screen: a separate chat agent that researches
   sites (headless Chrome), edits the ICP and offers, writes sequences, manages
   campaigns and opens forms. It can never send email or see a password, and it

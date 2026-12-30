@@ -216,6 +216,7 @@ func (s *Store) ProjectStore(ctx context.Context, id string) (*Store, error) {
 	}
 	ns := &Store{
 		DB: db, Registry: s.Registry, Path: s.registryPath, registryPath: s.registryPath,
+		Logs: s.Logs, projectID: p.ID,
 		log: s.log, box: s.box, key: s.key, nowFn: s.nowFn,
 	}
 	if err := ns.migrateWorkspace(ctx); err != nil {
