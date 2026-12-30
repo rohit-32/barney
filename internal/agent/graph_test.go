@@ -287,3 +287,52 @@ func TestDiscoverWithoutProviderKeepsJobUnclaimed(t *testing.T) {
 		t.Fatalf("job must stay pending and unclaimed: %+v", row)
 	}
 }
+
+// TestQueuedDiscoveryNotStarvedByPoll: with a mailbox configured, poll is
+// due on every heartbeat (its 5-minute window is shorter than the 15-minute
+// tick). A queued discovery job must get the next run instead of being
+// preempted forever, and poll must regain the slot afterwards.
+func TestQueuedDiscoveryNotStarvedByPoll(t *testing.T) {
+	search := &fakeSearch{results: []SearchResult{{Title: "Acme — payments", Link: "https://www.acme.com/about"}}}
+	ctx, st, a := discoverTestAgent(t, search)
+	if _, err := st.InsertMailbox(ctx, store.Mailbox{Provider: "imap", Email: "owner@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	job, err := st.EnqueueJob(ctx, "discover", "", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	state, err := a.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Action != ActionPoll {
+		t.Fatalf("first heartbeat should poll, got %s (%s)", state.Action, state.Reason)
+	}
+	if row := discoverJobRow(t, st); row.ID != job.ID || row.Status != "pending" {
+		t.Fatalf("discovery job must stay pending during the poll slot: %+v", row)
+	}
+
+	state, err = a.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Action != ActionDiscover {
+		t.Fatalf("queued discovery was starved by poll: got %s (%s)", state.Action, state.Reason)
+	}
+	if row := discoverJobRow(t, st); row.ID != job.ID || row.Status != "done" {
+		t.Fatalf("discovery job must finish after its slot: %+v", row)
+	}
+	if _, err := st.CompanyByDomain(ctx, "acme.com"); err != nil {
+		t.Fatalf("acme should be discovered: %v", err)
+	}
+
+	state, err = a.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Action != ActionPoll {
+		t.Fatalf("poll should resume after discovery, got %s (%s)", state.Action, state.Reason)
+	}
+}

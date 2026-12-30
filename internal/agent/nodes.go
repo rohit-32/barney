@@ -58,8 +58,14 @@ func settingString(ctx context.Context, a *Agent, key string) string {
 	return v
 }
 
+// otherWorkDue reports whether a non-send, non-poll action is waiting.
+func (s *State) otherWorkDue() bool {
+	return s.ToWrite > 0 || (s.ToEnrich > 0 && s.Enrichable) || s.ToProfile > 0 || s.Discover
+}
+
 // decide applies the priority order from the contract.
-func (a *Agent) decide(_ context.Context, s *State) (*State, error) {
+func (a *Agent) decide(ctx context.Context, s *State) (*State, error) {
+	last := settingString(ctx, a, "last_action")
 	switch {
 	case s.Paused:
 		s.Action = ActionIdle
@@ -69,7 +75,10 @@ func (a *Agent) decide(_ context.Context, s *State) (*State, error) {
 		s.Reason = "quiet hours"
 	case s.Due > 0:
 		s.Action = ActionSend
-	case s.PollDue:
+	// Poll is due every heartbeat whenever mailboxes exist (heartbeat is
+	// longer than the 5-minute freshness window). Give other waiting work the
+	// next slot instead of letting poll preempt it forever.
+	case s.PollDue && !(last == ActionPoll && s.otherWorkDue()):
 		s.Action = ActionPoll
 	case s.ToWrite > 0:
 		s.Action = ActionWrite

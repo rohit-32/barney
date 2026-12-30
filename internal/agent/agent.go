@@ -151,7 +151,11 @@ func (a *Agent) Run(ctx context.Context) (*State, error) {
 	if a == nil || a.runnable == nil {
 		return nil, errors.New("agent: not initialised")
 	}
-	return a.runnable.Invoke(ctx, &State{})
+	state, err := a.runnable.Invoke(ctx, &State{})
+	if err == nil && state != nil && state.Action != "" && state.Action != ActionIdle {
+		_ = a.Store.SetSetting(ctx, "last_action", state.Action)
+	}
+	return state, err
 }
 
 // RunWith executes one action against another project's store. The worker
