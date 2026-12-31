@@ -2,7 +2,6 @@ package agent
 
 import (
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/oc-products/barney/internal/store"
@@ -107,13 +106,25 @@ func ScoreCompany(obs []store.Observation, now time.Time) int {
 	return score
 }
 
+// highDecisionTitles and midDecisionTitles keep ProspectScore consistent with
+// the decision-maker matcher used before enrichment.
+var highDecisionTitles = []string{
+	"founder", "co-founder", "ceo", "cto", "coo", "owner", "managing director",
+	"chief", "vice president", "vp engineering", "head of engineering",
+}
+
+var midDecisionTitles = []string{
+	"head of product", "vp product", "director of engineering", "engineering manager",
+	"director", "head of", "manager",
+}
+
 // ProspectScore ranks a person by title and verification.
 func ProspectScore(title, emailStatus string, base int) int {
 	score := base/2 + 10
 	switch {
-	case hasAny(title, "cto", "vp engineering", "vp of engineering", "head of engineering", "founder", "co-founder", "ceo", "owner"):
+	case titleMatches(title, highDecisionTitles):
 		score += 30
-	case hasAny(title, "head of product", "vp product", "director of engineering", "engineering manager", "chief"):
+	case titleMatches(title, midDecisionTitles):
 		score += 20
 	default:
 		score += 5
@@ -127,16 +138,6 @@ func ProspectScore(title, emailStatus string, base int) int {
 		score -= 40
 	}
 	return clamp(score, 0, 100)
-}
-
-func hasAny(s string, needles ...string) bool {
-	lower := strings.ToLower(s)
-	for _, n := range needles {
-		if strings.Contains(lower, n) {
-			return true
-		}
-	}
-	return false
 }
 
 func clamp(n, lo, hi int) int {

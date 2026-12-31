@@ -12,7 +12,7 @@ import (
 // write picks exactly one hook, asks the writer for a three-step sequence and
 // stores every step as a draft. Nothing here can send.
 func (a *Agent) write(ctx context.Context, s *State) (*State, error) {
-	_, offers, _, sending, product, _ := a.Store.Settings(ctx)
+	icp, offers, _, sending, product, _ := a.Store.Settings(ctx)
 	prospects, err := a.Store.ProspectsToWrite(ctx, 5, sending.CatchAll)
 	if err != nil {
 		return s, err
@@ -32,6 +32,12 @@ func (a *Agent) write(ctx context.Context, s *State) (*State, error) {
 	drafted := 0
 	now := a.now()
 	for _, p := range prospects {
+		// Legacy rows imported before the decision-maker gate still exist.
+		// Never draft for a non-matching title; retire the row instead.
+		if !titleMatches(p.Title, decisionTitles(icp.Titles, 0)) {
+			_ = a.Store.MarkProspectStatus(ctx, p.ID, "wrong_title")
+			continue
+		}
 		company, err := a.Store.CompanyByID(ctx, p.CompanyID)
 		if err != nil {
 			continue

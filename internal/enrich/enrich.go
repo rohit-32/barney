@@ -30,6 +30,29 @@ func (e *InsufficientCreditsError) Error() string {
 	return "enrich: insufficient credits"
 }
 
+// APIError is a non-402 HTTP failure. Status lets callers tell a missing or
+// forbidden endpoint (fall back to another path) from a transient error.
+type APIError struct {
+	Method string
+	Path   string
+	Status int
+	Body   string
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("enrich: %s %s: %d %s", e.Method, e.Path, e.Status, truncate(e.Body, 300))
+}
+
+// IsUnsupported reports whether err means the endpoint is absent or this key
+// cannot use it, so a fallback provider path is worth trying.
+func IsUnsupported(err error) bool {
+	var api *APIError
+	if errors.As(err, &api) {
+		return api.Status == http.StatusNotFound || api.Status == http.StatusForbidden || api.Status == http.StatusMethodNotAllowed
+	}
+	return false
+}
+
 // Person is one contact returned by a domain search.
 type Person struct {
 	Name     string
@@ -78,6 +101,10 @@ func New(baseURL, apiKey string, maxCredits int) *Client {
 
 // Spent returns the credits observed in this run.
 func (c *Client) Spent() float64 { return c.spent }
+
+// ResetSpend starts a new per-run budget window. The worker and the manual
+// "Find another" button call this at the start of each enrichment action.
+func (c *Client) ResetSpend() { c.spent = 0 }
 
 // Available reports whether a configured key exists.
 func (c *Client) Available() bool { return c != nil && c.APIKey != "" }
@@ -132,7 +159,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any) (envelop
 		return env, &InsufficientCreditsError{Message: firstNonEmpty(env.Message, string(raw)), Credits: credits}
 	}
 	if res.StatusCode >= 400 {
-		return env, fmt.Errorf("enrich: %s %s: %d %s", method, path, res.StatusCode, truncate(string(raw), 300))
+		return env, &APIError{Method: method, Path: path, Status: res.StatusCode, Body: string(raw)}
 	}
 	c.spent += credits
 	if c.MaxCredits > 0 && c.spent > c.MaxCredits {
@@ -176,6 +203,17 @@ func creditsFromMeta(raw json.RawMessage) float64 {
 // DomainSearch starts a batch, polls until complete and returns every page.
 // One credit cap governs the whole call.
 func (c *Client) DomainSearch(ctx context.Context, domains []string, limitPerDomain int) ([]Person, error) {
+	return c.domainSearch(ctx, domains, limitPerDomain, true)
+}
+
+// DomainSearchNoEmail lists staff at a domain without buying email addresses.
+// Used when the Lead Finder filter path is unavailable: the caller filters on
+// title first and pays for an address only for the decision makers it keeps.
+func (c *Client) DomainSearchNoEmail(ctx context.Context, domains []string, limitPerDomain int) ([]Person, error) {
+	return c.domainSearch(ctx, domains, limitPerDomain, false)
+}
+
+func (c *Client) domainSearch(ctx context.Context, domains []string, limitPerDomain int, includeEmail bool) ([]Person, error) {
 	if !c.Available() {
 		return nil, errors.New("enrich: no api key")
 	}
@@ -183,7 +221,7 @@ func (c *Client) DomainSearch(ctx context.Context, domains []string, limitPerDom
 		limitPerDomain = 5
 	}
 	env, err := c.post(ctx, "/api/v3/domain-search/batch", map[string]any{
-		"domains": domains, "limitPerDomain": limitPerDomain, "includeEmail": true,
+		"domains": domains, "limitPerDomain": limitPerDomain, "includeEmail": includeEmail,
 	})
 	if err != nil {
 		return nil, err
@@ -210,6 +248,191 @@ func (c *Client) DomainSearch(ctx context.Context, domains []string, limitPerDom
 	return all, nil
 }
 
+// LeadSearchQuery holds the provider-side filters for a Lead Finder search.
+// Titles are keyword/contains matches; Levels are provider seniority enums
+// (C-Team, VP, Director, Manager, Staff, Other).
+type LeadSearchQuery struct {
+	Domains       []string
+	Titles        []string
+	Levels        []string
+	ExcludeTitles []string
+	Page          int
+	PageSize      int
+}
+
+// LeadFinderLead is one preview row from Lead Finder. Email is not included
+// until RevealEmails is called.
+type LeadFinderLead struct {
+	ID        string
+	FirstName string
+	LastName  string
+	Name      string
+	Title     string
+	Level     string
+	Function  string
+	Domain    string
+	LinkedIn  string
+}
+
+// SearchLeads queries /lead-finder/search with provider-side title and
+// seniority filters. The boolean reports whether another page exists.
+func (c *Client) SearchLeads(ctx context.Context, q LeadSearchQuery) ([]LeadFinderLead, bool, error) {
+	if !c.Available() {
+		return nil, false, errors.New("enrich: no api key")
+	}
+	filters := map[string]any{"jobIsCurrent": true}
+	if len(q.Domains) > 0 {
+		filters["domain"] = q.Domains
+	}
+	if len(q.Titles) > 0 {
+		filters["jobTitle"] = q.Titles
+	}
+	if len(q.Levels) > 0 {
+		filters["jobLevel"] = q.Levels
+	}
+	page, size := q.Page, q.PageSize
+	if page <= 0 {
+		page = 1
+	}
+	if size <= 0 {
+		size = 25
+	}
+	if size > 100 {
+		size = 100
+	}
+	body := map[string]any{"filters": filters, "page": page, "pageSize": size}
+	if len(q.ExcludeTitles) > 0 {
+		body["excludeFilters"] = map[string]any{"jobTitle": q.ExcludeTitles}
+	}
+	env, err := c.post(ctx, "/api/v3/lead-finder/search", body)
+	if err != nil {
+		return nil, false, err
+	}
+	leads := leadsFromData(env.Data)
+	hasMore := false
+	var holder map[string]any
+	if json.Unmarshal(env.Data, &holder) == nil {
+		if pg, ok := holder["pagination"].(map[string]any); ok {
+			hasMore, _ = pg["hasMore"].(bool)
+		}
+	}
+	return leads, hasMore, nil
+}
+
+// RevealEmails buys email addresses for selected Lead Finder IDs and polls the
+// async job to completion. Revealed fields are cached by the provider for 24h.
+func (c *Client) RevealEmails(ctx context.Context, leadIDs []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(leadIDs) == 0 {
+		return out, nil
+	}
+	if !c.Available() {
+		return nil, errors.New("enrich: no api key")
+	}
+	leads := make([]map[string]string, 0, len(leadIDs))
+	for _, id := range leadIDs {
+		if strings.TrimSpace(id) != "" {
+			leads = append(leads, map[string]string{"id": id})
+		}
+	}
+	if len(leads) == 0 {
+		return out, nil
+	}
+	env, err := c.post(ctx, "/api/v3/lead-finder/reveal", map[string]any{
+		"leads": leads, "fields": []string{"email"},
+	})
+	if err != nil {
+		return nil, err
+	}
+	jobID := firstString(env.Data, "jobId", "job_id", "id")
+	if jobID == "" {
+		return nil, errors.New("enrich: reveal job id missing")
+	}
+	interval := c.PollInterval
+	if interval <= 0 {
+		interval = 2 * time.Second
+	}
+	for attempt := 0; attempt < 120; attempt++ {
+		env, err := c.get(ctx, "/api/v3/lead-finder/reveal-jobs/"+jobID)
+		if err != nil {
+			return nil, err
+		}
+		var data map[string]any
+		_ = json.Unmarshal(env.Data, &data)
+		status := strings.ToLower(firstAny(data, "status", "state"))
+		switch status {
+		case "completed", "complete", "done", "finished":
+			results, _ := data["results"].(map[string]any)
+			rows, _ := results["revealed"].([]any)
+			switch {
+			case results["creditsUsed"] != nil:
+				if used, ok := numberFromAny(results["creditsUsed"]); ok {
+					c.spent += used
+				}
+			case results["newlyRevealed"] != nil:
+				if n, ok := numberFromAny(results["newlyRevealed"]); ok {
+					c.spent += n * 10
+				}
+			default:
+				// No credit counter in the poll body: assume every returned
+				// address was billed rather than losing track of spend.
+				c.spent += float64(len(rows)) * 10
+			}
+			if c.MaxCredits > 0 && c.spent > c.MaxCredits {
+				return out, CreditCapError
+			}
+			for _, row := range rows {
+				m, ok := row.(map[string]any)
+				if !ok {
+					continue
+				}
+				id := firstAny(m, "id")
+				email := firstAny(m, "emailAddress", "email", "work_email", "workEmail")
+				if id != "" && email != "" {
+					out[id] = email
+				}
+			}
+			return out, nil
+		case "failed", "error":
+			msg := firstAny(data, "error", "message")
+			if msg == "" {
+				msg = status
+			}
+			return out, fmt.Errorf("enrich: reveal job %s: %s", jobID, msg)
+		}
+		select {
+		case <-ctx.Done():
+			return out, ctx.Err()
+		case <-time.After(interval):
+		}
+	}
+	return out, errors.New("enrich: reveal job timed out")
+}
+
+// FindEmail uses the Email Finder for one person. The provider charges 10
+// credits only when an address is found.
+func (c *Client) FindEmail(ctx context.Context, firstName, lastName, domainName string) (string, bool, error) {
+	if !c.Available() {
+		return "", false, errors.New("enrich: no api key")
+	}
+	env, err := c.post(ctx, "/api/v3/email-finder", map[string]any{
+		"firstName": firstName, "lastName": lastName, "domain": domainName,
+	})
+	if err != nil {
+		return "", false, err
+	}
+	email := firstString(env.Data, "email")
+	found := email != ""
+	var holder map[string]any
+	if json.Unmarshal(env.Data, &holder) == nil {
+		if b, ok := holder["found"].(bool); ok {
+			found = b && email != ""
+		}
+	}
+	return email, found, nil
+}
+
+// wait polls a domain-search batch until it finishes.
 func (c *Client) wait(ctx context.Context, batchID string) error {
 	interval := c.PollInterval
 	if interval <= 0 {
@@ -300,6 +523,60 @@ func VerifyStatus(result, status string) (emailStatus, prospectStatus string) {
 }
 
 // ------------------------------------------------------------- json helpers
+
+func leadsFromData(raw json.RawMessage) []LeadFinderLead {
+	if len(raw) == 0 {
+		return nil
+	}
+	var holder any
+	if err := json.Unmarshal(raw, &holder); err != nil {
+		return nil
+	}
+	rows := findRowArray(holder)
+	out := make([]LeadFinderLead, 0, len(rows))
+	for _, row := range rows {
+		m, ok := row.(map[string]any)
+		if !ok {
+			continue
+		}
+		first := firstAny(m, "firstName", "first_name", "firstname")
+		last := firstAny(m, "lastName", "last_name", "lastname")
+		lead := LeadFinderLead{
+			ID:        firstAny(m, "id", "lead_id", "leadId"),
+			FirstName: first,
+			LastName:  last,
+			Name:      firstAny(m, "name", "full_name", "fullName"),
+			Title:     firstAny(m, "jobTitle", "job_title", "title", "headline"),
+			Level:     firstAny(m, "jobLevel", "job_level", "seniority", "level"),
+			Function:  firstAny(m, "jobFunction", "job_function", "function", "department"),
+			Domain:    firstAny(m, "domain", "emailDomain", "email_domain", "company_domain", "companyDomain"),
+			LinkedIn:  firstAny(m, "linkedinUrl", "linkedin_url", "linkedin"),
+		}
+		if lead.Name == "" {
+			lead.Name = strings.TrimSpace(first + " " + last)
+		}
+		if lead.ID == "" && lead.Name == "" {
+			continue
+		}
+		out = append(out, lead)
+	}
+	return out
+}
+
+func numberFromAny(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case int:
+		return float64(n), true
+	case string:
+		var f float64
+		if _, err := fmt.Sscanf(n, "%f", &f); err == nil {
+			return f, true
+		}
+	}
+	return 0, false
+}
 
 func peopleFromData(raw json.RawMessage) []Person {
 	if len(raw) == 0 {

@@ -7,7 +7,7 @@ func (s *Store) ProspectsToWrite(ctx context.Context, limit int, catchAll bool) 
 	rows, err := s.DB.QueryContext(ctx, `SELECT p.id, p.company_id, p.name, p.title, p.email, p.email_status, p.score, p.status,
 		p.linkedin_url, p.created_at, COALESCE(c.name,''), COALESCE(c.domain,'')
 		FROM prospects p JOIN companies c ON c.id = p.company_id
-		WHERE (p.email_status = 'verified' OR (p.email_status = 'risky' AND ?)) AND p.status NOT IN ('invalid','no_signal','queued','replied','closed')
+		WHERE (p.email_status = 'verified' OR (p.email_status = 'risky' AND ?)) AND p.status NOT IN ('invalid','no_signal','wrong_title','queued','replied','closed')
 		AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.prospect_id = p.id)
 		ORDER BY p.score DESC, p.created_at LIMIT ?`, boolInt(catchAll), limit)
 	if err != nil {
@@ -30,7 +30,7 @@ func (s *Store) ProspectsToWrite(ctx context.Context, limit int, catchAll bool) 
 func (s *Store) CountProspectsToWrite(ctx context.Context, catchAll bool) int {
 	var n int
 	_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM prospects p JOIN companies c ON c.id = p.company_id
-		WHERE (p.email_status = 'verified' OR (p.email_status = 'risky' AND ?)) AND p.status NOT IN ('invalid','no_signal','queued','replied','closed')
+		WHERE (p.email_status = 'verified' OR (p.email_status = 'risky' AND ?)) AND p.status NOT IN ('invalid','no_signal','wrong_title','queued','replied','closed')
 		AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.prospect_id = p.id)`, boolInt(catchAll)).Scan(&n)
 	return n
 }

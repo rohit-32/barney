@@ -106,3 +106,142 @@ func TestPeopleFromDataToleratesShapes(t *testing.T) {
 		t.Fatal("email lost")
 	}
 }
+
+func TestSearchLeadsSendsTitleFiltersAndParsesResults(t *testing.T) {
+	var filters map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v3/lead-finder/search" || r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		var body struct {
+			Filters        map[string]any `json:"filters"`
+			ExcludeFilters map[string]any `json:"excludeFilters"`
+			Page           int            `json:"page"`
+			PageSize       int            `json:"pageSize"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		filters = body.Filters
+		if body.Page != 1 || body.PageSize != 25 {
+			t.Errorf("page=%d pageSize=%d", body.Page, body.PageSize)
+		}
+		if len(body.ExcludeFilters) == 0 {
+			t.Errorf("excludeFilters missing")
+		}
+		_, _ = w.Write([]byte(`{"success":true,"data":{"results":[
+			{"id":"enc_1","firstName":"Ada","lastName":"Lovelace","jobTitle":"CTO","jobLevel":"C-Team","jobFunction":"Engineering","domain":"acme.com","linkedinUrl":"https://linkedin.com/in/ada"}
+		],"pagination":{"hasMore":true}},"meta":{"credits_used":2}}`))
+	}))
+	defer srv.Close()
+
+	c := New(srv.URL, "key", 100)
+	leads, hasMore, err := c.SearchLeads(context.Background(), LeadSearchQuery{
+		Domains: []string{"acme.com"}, Titles: []string{"CTO"}, Levels: []string{"C-Team"},
+		ExcludeTitles: []string{"intern"}, Page: 1, PageSize: 25,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(leads) != 1 || leads[0].ID != "enc_1" || leads[0].Name != "Ada Lovelace" || leads[0].Title != "CTO" || leads[0].LinkedIn == "" {
+		t.Fatalf("leads = %+v", leads)
+	}
+	if !hasMore {
+		t.Fatal("hasMore should be true")
+	}
+	if filters["domain"] == nil || filters["jobTitle"] == nil || filters["jobLevel"] == nil {
+		t.Fatalf("filters = %+v", filters)
+	}
+	if c.Spent() != 2 {
+		t.Fatalf("spent = %v, want 2", c.Spent())
+	}
+}
+
+func TestRevealEmailsPollsJobAndParsesEmails(t *testing.T) {
+	polls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v3/lead-finder/reveal" && r.Method == http.MethodPost:
+			_, _ = w.Write([]byte(`{"success":true,"data":{"jobId":"rj_1"},"meta":{}}`))
+		case r.URL.Path == "/api/v3/lead-finder/reveal-jobs/rj_1":
+			polls++
+			if polls == 1 {
+				_, _ = w.Write([]byte(`{"success":true,"data":{"status":"pending"},"meta":{}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"success":true,"data":{"status":"completed","results":{"revealed":[
+				{"id":"enc_1","emailAddress":"ada@acme.com"}
+			],"newlyRevealed":1}},"meta":{}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	c := New(srv.URL, "key", 100)
+	c.PollInterval = time.Millisecond
+	emails, err := c.RevealEmails(context.Background(), []string{"enc_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if emails["enc_1"] != "ada@acme.com" {
+		t.Fatalf("emails = %+v", emails)
+	}
+	if polls < 2 {
+		t.Fatalf("polled %d times, want >= 2", polls)
+	}
+	if c.Spent() != 10 {
+		t.Fatalf("spent = %v, want 10", c.Spent())
+	}
+	c.ResetSpend()
+	if c.Spent() != 0 {
+		t.Fatalf("spent after reset = %v, want 0", c.Spent())
+	}
+}
+
+func TestFindEmailAndNoEmailDomainSearch(t *testing.T) {
+	var includeEmail any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v3/email-finder":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"found":true,"email":"ada@acme.com"},"meta":{"creditsUsed":10}}`))
+		case "/api/v3/domain-search/batch":
+			if r.Method == http.MethodPost {
+				var body map[string]any
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				includeEmail = body["includeEmail"]
+				_, _ = w.Write([]byte(`{"success":true,"data":{"batchId":"b1"},"meta":{"credits_used":1}}`))
+			} else {
+				http.NotFound(w, r)
+			}
+		case "/api/v3/domain-search/batch/b1":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"status":"completed"},"meta":{}}`))
+		case "/api/v3/domain-search/batch/b1/results":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"results":[{"name":"Ada Lovelace","title":"CTO"}]},"meta":{}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	c := New(srv.URL, "key", 100)
+	email, found, err := c.FindEmail(context.Background(), "Ada", "Lovelace", "acme.com")
+	if err != nil || !found || email != "ada@acme.com" {
+		t.Fatalf("FindEmail = %q, %v, %v", email, found, err)
+	}
+	people, err := c.DomainSearchNoEmail(context.Background(), []string{"acme.com"}, 5)
+	if err != nil || len(people) != 1 || people[0].Title != "CTO" {
+		t.Fatalf("DomainSearchNoEmail = %+v, %v", people, err)
+	}
+	if includeEmail != false {
+		t.Fatalf("includeEmail = %v, want false", includeEmail)
+	}
+}
+
+func TestIsUnsupportedClassifiesAPIStatus(t *testing.T) {
+	if !IsUnsupported(&APIError{Status: http.StatusNotFound}) || !IsUnsupported(&APIError{Status: http.StatusForbidden}) {
+		t.Fatal("404/403 must be unsupported")
+	}
+	if IsUnsupported(&APIError{Status: http.StatusBadRequest}) || IsUnsupported(CreditCapError) {
+		t.Fatal("400 and credit errors are not unsupported")
+	}
+}

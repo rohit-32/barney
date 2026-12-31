@@ -52,6 +52,42 @@ func (s *Switch) DomainSearch(ctx context.Context, domains []string, limitPerDom
 	return c.DomainSearch(ctx, domains, limitPerDomain)
 }
 
+// DomainSearchNoEmail delegates without buying email addresses.
+func (s *Switch) DomainSearchNoEmail(ctx context.Context, domains []string, limitPerDomain int) ([]Person, error) {
+	c := s.current()
+	if c == nil {
+		return nil, ErrNotConfigured
+	}
+	return c.DomainSearchNoEmail(ctx, domains, limitPerDomain)
+}
+
+// SearchLeads delegates to the active client's title-filtered lead search.
+func (s *Switch) SearchLeads(ctx context.Context, q LeadSearchQuery) ([]LeadFinderLead, bool, error) {
+	c := s.current()
+	if c == nil {
+		return nil, false, ErrNotConfigured
+	}
+	return c.SearchLeads(ctx, q)
+}
+
+// RevealEmails delegates to the active client's reveal path.
+func (s *Switch) RevealEmails(ctx context.Context, leadIDs []string) (map[string]string, error) {
+	c := s.current()
+	if c == nil {
+		return nil, ErrNotConfigured
+	}
+	return c.RevealEmails(ctx, leadIDs)
+}
+
+// FindEmail delegates to the active client's Email Finder.
+func (s *Switch) FindEmail(ctx context.Context, firstName, lastName, domainName string) (string, bool, error) {
+	c := s.current()
+	if c == nil {
+		return "", false, ErrNotConfigured
+	}
+	return c.FindEmail(ctx, firstName, lastName, domainName)
+}
+
 // Validate delegates to the active client.
 func (s *Switch) Validate(ctx context.Context, email string) (Validation, error) {
 	c := s.current()
@@ -68,6 +104,13 @@ func (s *Switch) ReverseLookup(ctx context.Context, email string) (Person, error
 		return Person{}, ErrNotConfigured
 	}
 	return c.ReverseLookup(ctx, email)
+}
+
+// ResetSpend clears the active client's per-run credit counter.
+func (s *Switch) ResetSpend() {
+	if c := s.current(); c != nil {
+		c.ResetSpend()
+	}
 }
 
 // Balance delegates to the active client.

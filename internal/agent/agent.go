@@ -50,6 +50,10 @@ type Searcher interface {
 // PeopleFinder is the Enrich surface the agent uses.
 type PeopleFinder interface {
 	DomainSearch(ctx context.Context, domains []string, limitPerDomain int) ([]enrich.Person, error)
+	DomainSearchNoEmail(ctx context.Context, domains []string, limitPerDomain int) ([]enrich.Person, error)
+	SearchLeads(ctx context.Context, q enrich.LeadSearchQuery) ([]enrich.LeadFinderLead, bool, error)
+	RevealEmails(ctx context.Context, leadIDs []string) (map[string]string, error)
+	FindEmail(ctx context.Context, firstName, lastName, domainName string) (string, bool, error)
 	Validate(ctx context.Context, email string) (enrich.Validation, error)
 	ReverseLookup(ctx context.Context, email string) (enrich.Person, error)
 	Balance(ctx context.Context) (float64, error)
